@@ -22,6 +22,8 @@
     profile.selectedMap=profile.unlocks.maps.indexOf(raw.selectedMap)>=0?raw.selectedMap:'skin';
     profile.stamps=(Array.isArray(raw.stamps)?raw.stamps:[]).filter(function(k){return D.achievements[k];});
     profile.seen=Array.isArray(raw.seen)?raw.seen:[];
+    profile.relics=owned((Array.isArray(raw.relics)?raw.relics:[]).filter(function(id){return typeof id==='string';}),D.relics,null).filter(Boolean);
+    profile.equippedRelic=profile.relics.indexOf(raw.equippedRelic)>=0?raw.equippedRelic:null;
     profile.cleared=Math.min((window.Campaign&&window.Campaign.stages.length)||12,counter(raw.cleared));
     profile.culture={};
     Object.keys(culture).forEach(function(k){profile.culture[k]=Math.min(3,counter(raw.culture&&raw.culture[k]));});
@@ -77,8 +79,25 @@
     }
     save();return true;
   }
+  function unlockRelic(id,deferSave){
+    if(typeof id!=='string'||!D.relics[id]||profile.relics.indexOf(id)>=0)return false;
+    profile.relics.push(id);
+    if(!deferSave)save();
+    return true;
+  }
+  function equipRelic(id){
+    if(id!==null&&profile.relics.indexOf(id)<0)return false;
+    if(profile.equippedRelic!==id){profile.equippedRelic=id;save();}
+    return true;
+  }
   function value(key){return culture[key].values[profile.culture[key]];}
   function prepareRun(g){
+    g.relics=[];g.relicDrops=[];g.relicState={};g.pendingRelicDrop=null;g.newRelics=[];g.relicBonusAtp=0;
+    var relic=profile.equippedRelic;
+    if(D.relics[relic]){
+      g.relics.push({id:relic,level:1});
+      g.relicState[relic]=relic==='biofilm_tendrils'?D.relics[relic].levels[0].cooldown:0;
+    }
     g.bonusHP=value('membrane');g.magnetBonus=value('receptor');
     g.rerollLimit=Math.max(window.Campaign.canReroll(g)?1:0,value('reserve'));g.rerollsUsed=0;
     g.hero=Object.assign({},g.hero,{hp:g.hero.hp+g.bonusHP});
@@ -96,10 +115,15 @@
   function settle(g,won){
     if(g.settled)return queue;
     g.settled=true;
-    if(g.runId && profile.lastSettled===g.runId){g.earnedAtp=0;g.newMaps=[];return queue;}
+    if(g.runId && profile.lastSettled===g.runId){g.earnedAtp=0;g.newMaps=[];g.newRelics=[];return queue;}
     if(g.runId)profile.lastSettled=g.runId;
     if(!savedRun||savedRun.runId===g.runId)savedRun=null;
     g.earnedAtp=Math.floor(g.time/3)+Math.floor(g.kills/5)+(won?(g.mode==='campaign'&&g.stage>=9?65:40):0);
+    g.earnedAtp+=g.relicBonusAtp||0;
+    g.newRelics=g.newRelics||[];
+    (g.relics||[]).concat(g.relicDrops||[],g.pendingRelicDrop||[]).forEach(function(row){
+      if(unlockRelic(row.id,true))g.newRelics.push(row.id);
+    });
     profile.mapBest[g.map]=Math.max(profile.mapBest[g.map]||0,Math.floor(g.time));
     if(won&&g.mode==='campaign'&&D.heroes[g.heroId]&&profile.heroWins.indexOf(g.heroId)<0)profile.heroWins.push(g.heroId);
     if(profile.heroWins.length===4&&profile.unlocks.heroes.length===4&&g.stamps.indexOf('grand')<0)g.stamps.push('grand');
@@ -122,5 +146,5 @@
     if(typeof key==='string' && profile.introduced.indexOf(key)<0){profile.introduced.push(key);return save();}
     return queue;
   }
-  window.PatrolProfile={data:profile,ready:ready,load:load,culture:culture,stains:stains,cultureCost:cultureCost,cultivate:cultivate,prepareRun:prepareRun,readRun:function(){return savedRun;},adoptRun:function(run){savedRun=run;},saveRun:saveRun,select:select,introduce:introduce,markSeen:function(k){if(profile.atlas[k] && (profile.atlas[k].kills||profile.introduced.indexOf('species/'+k)>=0) && profile.seen.indexOf(k)<0){profile.seen.push(k);save();}},settle:settle};
+  window.PatrolProfile={data:profile,ready:ready,load:load,culture:culture,stains:stains,cultureCost:cultureCost,cultivate:cultivate,prepareRun:prepareRun,unlockRelic:unlockRelic,equipRelic:equipRelic,readRun:function(){return savedRun;},adoptRun:function(run){savedRun=run;},saveRun:saveRun,select:select,introduce:introduce,markSeen:function(k){if(profile.atlas[k] && (profile.atlas[k].kills||profile.introduced.indexOf('species/'+k)>=0) && profile.seen.indexOf(k)<0){profile.seen.push(k);save();}},settle:settle};
 }());

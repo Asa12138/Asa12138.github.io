@@ -380,8 +380,11 @@
       var xx=width*v[1]+Math.cos(t*.41+i)*4,yy=height*v[2]+Math.sin(t*.47+i)*4;
       enemy(c,{kind:v[0],x:xx,y:yy,r:v[3],angle:i*.69-.68+.09*Math.sin(t+i)},t);
     });
-    if(preview==='macrophage')cell(c,x,y,67,t*.55,.04,.42,false,[],true);
-    else Art.hero(c,preview,x,y,preview==='dc'?48:64,t);
+    var r=preview==='macrophage'?67:preview==='dc'?48:64;
+    if(preview==='macrophage')cell(c,x,y,r,t*.55,.04,.42,false,[],true);
+    else Art.hero(c,preview,x,y,r,t);
+    var profile=window.PatrolProfile&&window.PatrolProfile.data;
+    if(profile&&D.relics[profile.equippedRelic])Art.relicWearables(c,x,y,r,t,[{id:profile.equippedRelic,level:1}]);
   }
   function net(c,v) {
     c.save();c.translate(v.x,v.y);c.strokeStyle='rgba(231,242,225,.47)';c.lineWidth=.8;
@@ -502,6 +505,7 @@
     }
     if(g.boss&&!g.bossDead)g.enemies.forEach(function(e){if(e.bossSerial&&!e.dead)point(e,'#ff96ce');});
     g.phages.forEach(function(f){if(f.phase==='idle')point(f,'#84f7d4');});
+    (g.relicDrops||[]).forEach(function(drop){point(drop,'#ffe082');});
   }
   function frame(c,g,h,bg,ending) {
     var p=g.p;c.save();var shock=g.time-g.shakeAt;if(shock<.22){var mag=4*Math.exp(-shock*18);c.translate(mag*Math.sin(91*shock),mag*Math.cos(103*shock));}fieldDepth(c,bg,h,g.time,p.x,p.y);Art.organ(c,g,h);physiology(c,g,h);
@@ -519,6 +523,15 @@
       c.restore();});
     g.nets.forEach(function(v){net(c,v);});
     g.orbs.forEach(function(o){antigen(c,o,p);});
+    (g.relicDrops||[]).forEach(function(drop){Art.relicDrop(c,drop,g.time);});
+    (g.relicLinks||[]).forEach(function(link){
+      var phase=Math.max(0,1-(link.until-g.time)/.28),mx=(p.x+link.x)/2,my=(p.y+link.y)/2-12;
+      c.save();c.globalAlpha=1-phase;
+      c.beginPath();c.moveTo(p.x,p.y);c.quadraticCurveTo(mx,my,link.x,link.y);
+      stroke(c,'rgba(85,235,176,.38)',4);stroke(c,'#abffe0',1.05);
+      var x=link.x+(p.x-link.x)*phase,y=link.y+(p.y-link.y)*phase-24*phase*(1-phase);
+      dot(c,x,y,2.6,'#daffeb');c.restore();
+    });
     g.enemies.forEach(function(e){
       if(e.kind==='pylori'&&!e.dead)dot(c,e.x,e.y,38,'rgba(186,107,224,.13)');
       if(e.chargeLeft>0){
@@ -538,6 +551,12 @@
       if(v.kind==='matrix'){line(c,v.x,v.y,v.x-9*Math.cos(v.a),v.y-9*Math.sin(v.a),'#b0e7d3',1.5);
         antibody(c,v.x,v.y,5.5,v.a,'#fff0ad');}
       else if(v.kind==='sporebolt'){dot(c,v.x,v.y,3.2,v.from==='boss_biofilm'?'#80e6bb':'#eed6fb');ring(c,v.x,v.y,4.4,'#efd8ad',.75);}
+      else if(v.kind==='prism'){
+        c.save();c.translate(v.x,v.y);c.rotate(v.a);
+        line(c,-14,0,0,0,'rgba(255,217,123,.45)',2.6);
+        c.beginPath();c.moveTo(9,0);c.lineTo(-5,-2.1);c.lineTo(-2,0);c.lineTo(-5,2.1);c.closePath();
+        c.fillStyle='#ffe39a';c.fill();line(c,-4,0,7,0,'#fff5cf',.8);c.restore();
+      }
       else if(v.kind==='igg')antibody(c,v.x,v.y,4.5,v.a,'#ffe3a0');
       else if(v.kind==='plasmid')ring(c,v.x,v.y,4,'#e4b0f5',1.4);
       else {dot(c,v.x,v.y,v.kind==='c3'?3.2:2.5,v.kind==='c3'?'#8df6eb':'#9ac9ff');}
@@ -562,6 +581,7 @@
         ring(c,p.x,p.y,g.radius*1.11,'#ffdc81',1.8,-Math.PI/2,-Math.PI/2+TAU*Math.max(0,Math.min(1,soon)));
       }
     }else Art.hero(c,g.heroId,p.x,p.y,g.hitRadius||g.radius,g.time,g);
+    Art.relicWearables(c,p.x,p.y,g.radius,g.time,g.relics,g.relicState);
     if(g.hero.mode==='summon'){
       var close=g.orbs.filter(function(o){return Math.hypot(o.x-p.x,o.y-p.y)<150;}).slice(0,4);
       close.forEach(function(o,i){c.beginPath();c.moveTo(p.x,p.y);c.quadraticCurveTo((p.x+o.x)/2+9*Math.sin(g.time+i),(p.y+o.y)/2-8,o.x,o.y);stroke(c,'rgba(255,206,165,.61)',1.2);});
@@ -662,7 +682,10 @@
     c.save();c.shadowColor='rgba(41,75,85,0.333)';c.shadowBlur=6;c.shadowOffsetY=4;
     var pts=[];for(i=0;i<36;i++){var a=i*TAU/36,r=i%2?70:77;pts.push({x:Math.cos(a)*r,y:Math.sin(a)*r});}
     blob(c,pts);c.fillStyle='#b9abe6';c.fill();stroke(c,'#fffef2',8);c.restore();
-    if(hero.mode==='cargo')cell(c,0,0,51,2.8,-.4,.4,false,[],true);else Art.hero(c,record.hero,0,0,record.hero==='dc'?32:41,1);
+    var stickerRadius=hero.mode==='cargo'?51:record.hero==='dc'?32:41;
+    if(hero.mode==='cargo')cell(c,0,0,stickerRadius,2.8,-.4,.4,false,[],true);
+    else Art.hero(c,record.hero,0,0,stickerRadius,1);
+    if(meta&&Array.isArray(meta.relics))Art.relicWearables(c,0,0,stickerRadius,1,meta.relics);
     box(-78,51,156,31,14,navy);c.textAlign='center';label(won?'CLEARED':endless?'ENDLESS':'FAILED',0,73,18,mint,true);c.restore();
     label(meta?meta.reason:map.name+' · '+hero.name,43,315,24,accent,true,660);
     box(40,341,670,147,23,navy);

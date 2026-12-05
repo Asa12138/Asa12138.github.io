@@ -14,7 +14,9 @@
   var heroView=el('hero-view'),heroContext=heroView.getContext('2d');
   var state='home',g,previous=0,coverTime=0,keys={},pointer=null,muted=false,best=0;
   var ops={stats:stats,kill:killed,damage:damage,spawn:spawn,notice:notice,fx:fx,float:floatLabel,sound:A.play,
-    swallow:swallow,area:area,storm:stormPulse,orb:orb,height:function(){return H;},nearest:nearest,shot:shot,c3:emitC3,evolve:evolve};
+    swallow:swallow,area:area,storm:stormPulse,orb:orb,height:function(){return H;},nearest:nearest,shot:shot,c3:emitC3,evolve:evolve,
+    // Commit newly discovered relics together with their updated run checkpoint.
+    unlockRelic:function(id){return P.unlockRelic(id,true);}};
   var resultId=0,resultRow,resultRank,ending=null,lastSlots='',lastHud=0;
   var layoutRead=0,musicOff=false,mirror=false,fixedStick=false,prefTouched={},skillPaint=[];
   var stickBase=el('fixed-stick');
@@ -66,7 +68,7 @@
     ctx.setTransform(field.width/W,0,0,field.height/H,0,0);
     ground=R.ground(H);safeLayout();
     if(g && oldH!==H){
-      [g.enemies,g.shots,g.orbs,g.films,g.effects,g.allies,g.nets,g.phages,g.bifidos,g.hearts,g.army,g.floaters,[g.p,g.ctl]].forEach(function(arr){arr.forEach(function(v){v.y*=H/oldH;});});
+      [g.enemies,g.shots,g.orbs,g.films,g.effects,g.allies,g.nets,g.phages,g.bifidos,g.hearts,g.army,g.floaters,g.relicDrops,g.relicLinks,[g.p,g.ctl]].forEach(function(arr){arr.forEach(function(v){v.y*=H/oldH;});});
       g.floaters.forEach(function(v){if(v.below)v.below*=H/oldH;});
       g.fibrinNets.forEach(function(v){v.y*=H/oldH;v.yy*=H/oldH;});
       g.rays.forEach(function(r){if(r.kind==='dash'){r.y*=H/oldH;r.yy*=H/oldH;}else r.ty*=H/oldH;});
@@ -83,7 +85,7 @@
   function setScreen(next){
     if(g&&g.coaching&&state!==next){g.coaching=false;mechanic=null;clearDemoOrb();el('coach').hidden=true;}
     el('home-toast').hidden=true;
-    state=next;A.scene(next,g);scope.setAttribute('data-screen',next);clearInput();el('home').hidden=next!=='home';el('hud').hidden=['playing','upgrade','paused','brief'].indexOf(next)<0;
+    state=next;A.scene(next,g);scope.setAttribute('data-screen',next);clearInput();el('home').hidden=next!=='home';el('hud').hidden=['playing','upgrade','paused','brief','relic-pick'].indexOf(next)<0;
     el('sheet').hidden=['playing','ending','result','home'].indexOf(next)>=0;
     el('result').hidden=next!=='result';el('outro').hidden=next!=='ending';
 
@@ -161,6 +163,10 @@
     el('start').disabled=!loaded;el('start').setAttribute('aria-disabled',String(!!shortfall));
     if(shortfall)el('start-meta').textContent='还差 '+(hero.cost-pr.atp)+' ATP';
     el('new-run').hidden=!saved;
+    var relic=D.relics[pr.equippedRelic],entry=el('relic-open');
+    entry.textContent=relic?relic.short:'遗物匣 '+pr.relics.length+'/'+Object.keys(D.relics).length;
+    entry.setAttribute('aria-label','首领遗物 · '+(relic?'已预装 '+relic.name:entry.textContent));
+    entry.classList.toggle('relic-equipped',!!relic);
     el('hero-name').textContent=hero.name;el('hero-trait').textContent=hero.trait;
     var active={cargo:'dash',nets:'net',laser:'salvo',summon:'rally'}[hero.mode];
     el('hero-active').textContent='主动 · '+D.actives[active].name;
@@ -168,6 +174,61 @@
     var got=Object.keys(pr.atlas).filter(FC.known);refreshSide(got);
     el('atlas-count').textContent=got.length+'/'+Object.keys(D.species).length;
     el('atlas-open').classList.toggle('unread',got.some(function(k){return pr.seen.indexOf(k)<0;}));
+  }
+  function relicHeading(id,detail){
+    var relic=D.relics[id],row=fragment('div','relic-heading'),cv=fragment('canvas','relic-icon');
+    cv.setAttribute('aria-hidden','true');row.appendChild(cv);
+    var label=fragment('div','');
+    label.appendChild(fragment('b','',relic.name));label.appendChild(fragment('small','',detail));
+    row.appendChild(label);animateSheet(row,function(t){Art.relicIcon(cv,id,44,t);});
+    return row;
+  }
+  function relicsMenu(){
+    var list=menuPage('relics','免疫观测站','首领遗物','返回观测站',function(){returnHomeTo('relic-open');});
+    list.classList.add('relic-list');
+    Object.keys(D.relics).forEach(function(id){
+      var relic=D.relics[id],owned=P.data.relics.indexOf(id)>=0,equipped=P.data.equippedRelic===id;
+      var card=fragment('article','relic-card');
+      card.classList.toggle('relic-equipped',equipped);
+      list.appendChild(card);
+      card.appendChild(relicHeading(id,relic.tag));
+      card.appendChild(fragment('p','relic-source','来源 · '+D.species[relic.bossKind].name));
+      card.appendChild(fragment('p','relic-science',relic.science));
+      var levels=fragment('ol','relic-levels');
+      relic.levels.forEach(function(tier,i){
+        var row=fragment('li','');
+        row.appendChild(fragment('b','','Lv.'+(i+1)));row.appendChild(fragment('span','',tier.desc));levels.appendChild(row);
+      });
+      card.appendChild(levels);
+      if(owned){
+        card.appendChild(button(equipped?'卸下':'装备开局','relic-action',function(){
+          if(P.equipRelic(equipped?null:id)){A.play('equip');returnHomeTo('relic-open');}
+        }));
+      }else card.appendChild(fragment('p','relic-locked',relic.unlockHint));
+    });
+  }
+  function offerRelic(){
+    var drop=g.pendingRelicDrop;
+    if(!drop)return;
+    var id=drop.id,relic=D.relics[id],box=sheet('relic-pick','首领遗物','遗物槽已满');
+    var card=fragment('div','relic-card');
+    box.appendChild(card);card.appendChild(relicHeading(id,'Lv.1 · '+relic.tag));
+    card.appendChild(fragment('p','',relic.levels[0].desc));
+    card.appendChild(fragment('p','relic-science',relic.science));
+    var actions=fragment('div','relic-actions');
+    function done(){
+      resume(false);hud();CP.save(g,H);
+      if(g.pendingPick)offer(false,true);
+    }
+    g.relics.forEach(function(slot,index){
+      actions.appendChild(button('替换 '+D.relics[slot.id].name,'relic-action',function(){
+        if(Q.replaceRelic(g,index,id,ops))done();
+      }));
+    });
+    actions.appendChild(button('分解回收 · 回血 25 + 经验 15 + 10 ATP','relic-action',function(){
+      if(Q.salvageRelic(g,id,ops))done();
+    }));
+    box.appendChild(actions);actions.firstElementChild.focus();
   }
   function browseHero(delta){
     if(!loaded)return;
@@ -833,6 +894,21 @@
       copy.appendChild(fragment('small','pause-stars',stars));
       b.appendChild(copy);b.appendChild(fragment('small','pause-effect',effect));cards.appendChild(b);
     }
+    if(g.relics.length){
+      scroll.appendChild(fragment('h3','','已装备首领遗物'));
+      var relicCards=fragment('div','pause-owned-grid');
+      scroll.appendChild(relicCards);
+      g.relics.forEach(function(slot){
+        var relic=D.relics[slot.id],effect=relic.levels[slot.level-1].desc;
+        var card=button('','pause-owned-card pause-relic',function(){
+          var next=relic.levels[slot.level];
+          explain(relic.name+' · '+(next?'Lv.'+(slot.level+1)+' '+next.desc:'已满级 · '+effect));
+        });
+        var cv=fragment('canvas','');cv.setAttribute('aria-hidden','true');Art.relicIcon(cv,slot.id,23,g.time);
+        card.appendChild(cv);card.appendChild(fragment('b','',relic.short+' Lv.'+slot.level));
+        card.appendChild(fragment('small','pause-effect',effect));relicCards.appendChild(card);
+      });
+    }
     Object.keys(D.upgrades).forEach(function(key){
       if(key==='turret'&&g.hero.mode!=='summon')return;
       var lv=g.levels[key]||0;if(!lv||!D.actives[key])skill(key,lv,false);
@@ -860,7 +936,7 @@
   function stats(){
     var l=g.levels,coffee=g.event&&g.event.id==='coffee'?D.events.coffee:null;g.capacity=(5+l.acid*2)*(g.super.storm?2:1);g.hitRadius=12;g.reachRadius=13*(1+.18*l.actin);
     g.radius=g.hero.mode==='cargo'?g.reachRadius:13;
-    g.speed=g.hero.speed*(1+.10*l.actin);g.digest=Math.max(.42,1.8*(1-.2*l.acid));
+    g.speed=g.hero.speed*(1+.10*l.actin)*Q.relicSpeed(g);g.digest=Math.max(.42,1.8*(1-.2*l.acid));
     if(coffee){g.speed*=coffee.speedMult;g.reachRadius*=coffee.radiusMult;if(g.hero.mode==='cargo')g.radius=g.reachRadius;g.digest*=coffee.digestMult;}
   }
   function missionBrief(){
@@ -900,7 +976,12 @@
     if(!snapshot)P.prepareRun(g);
     skillPaint=[];discovery=null;if(snapshot&&!CP.restore(g,snapshot,H)){CP.clear();g=null;home();return;}
     scope.classList.remove('level-flash');lastSlots='';lastHud=0;el('export-status').textContent='';stats();setScreen('playing');previous=0;
-    if(snapshot){stats();resume();hud();if(g.pendingPick)offer(false,true);return;}
+    if(snapshot){
+      resume();hud();
+      if(g.pendingRelicDrop)offerRelic();
+      else if(g.pendingPick)offer(false,true);
+      return;
+    }
     [[-27,32],[61,-51],[-90,-43],[94,94],[-62,112],[33,16],[-41,-20]].forEach(function(o){spawn('staph',g.p.x+o[0],g.p.y+o[1]);});
     if(g.mode==='campaign'&&g.stage===1){spawn('staph',g.p.x+20,g.p.y-46);spawn('staph',g.p.x-42,g.p.y+40);}
     hud();
@@ -1043,7 +1124,10 @@
     if(captain&&focusMechanic('captain','重装队长剩余生命降到 35% 后，才可以吞噬或触杀。',null,captain))return;
     if(Q.occupancy(g.p)>=g.capacity&&focusMechanic('full','消化舱已满。现在碰到小怪会掉血，拉开距离等空槽。',el('cargo')))return;
   }
-  function notice(s){
+  function notice(s,duration){
+    if(s.indexOf('首领遗物掉落 · ')===0){
+      g.relicNotice=s;g.relicNoticeUntil=g.time+duration;return;
+    }
     var labels=[['疫苗','疫苗记忆唤醒'],['冰美式','冰美式 · 消化加速'],['熬夜','熬夜 · 经验加成'],['广谱','抗生素空投'],['高烧','高烧 · 免疫加速'],['局部炎症','炎症援军抵达'],['菌王入侵','菌王入侵'],['耐药菌潮','耐药菌潮抵达']];
     var found=labels.filter(function(pair){return s.indexOf(pair[0])===0;})[0];
     g.notice=found?found[1]:s.split(' · ')[0].slice(0,10);g.noticeUntil=g.time+1.6;
@@ -1065,14 +1149,16 @@
     if(g.effects.length<230)g.effects.push({kind:kind,x:x,y:y,r:r,color:col,age:0,duration:duration||.4,dx:(Math.random()-.5)*32,dy:(Math.random()-.5)*32});
   }
   function sparks(x,y,col,count){for(var i=0;i<(count||6);i++)fx('spark',x,y,1,col,.4);}
-  function orb(x,y,val,memory){
-    if(g.mode==='campaign'&&g.stage<=4)val*=1.55-.05*g.stage;
-    if(g.event && g.event.id==='stayup')val*=D.events.stayup.xpMult;
-    if(g.orbs.length>=35&&!memory){
+  function orb(x,y,val,memory,relicReward){
+    if(!relicReward){
+      if(g.mode==='campaign'&&g.stage<=4)val*=1.55-.05*g.stage;
+      if(g.event&&g.event.id==='stayup')val*=D.events.stayup.xpMult;
+    }
+    if(g.orbs.length>=35&&!memory&&!relicReward){
       var merged=g.orbs.filter(function(o){return !o.demo&&!o.memory&&o.value<15&&Math.hypot(o.x-x,o.y-y)<28;})[0];
       if(merged){merged.value+=val;return;}
     }
-    if(g.orbs.length>=160){g.orbs[0].value+=val;if(memory)g.orbs[0].memory=true;return;}
+    if(g.orbs.length>=160&&!relicReward){g.orbs[0].value+=val;if(memory)g.orbs[0].memory=true;return;}
     var a=Math.random()*TAU;g.orbs.push({x:x,y:y,dx:Math.cos(a)*40,dy:Math.sin(a)*40,age:0,value:val,memory:!!memory});
   }
   function nearest(from,prefer,range,exclude){
@@ -1113,6 +1199,7 @@
         g.lastBossKind=e.kind;g.lastBossX=e.x;g.lastBossY=e.y/H;g.lastBossRadius=e.r;g.lastBossTime=g.time;
       }
       notice(g.mode==='endless'?'领主已清除':g.boss?'尚有领主在场':(g.stage===12&&!g.reinforceSpawned)?'先遣首领已清除 · 警惕增援':'关底目标已清除');
+      Q.spawnRelicDrop(g,e,ops);
     }
     A.play('burst');if(e.bossSerial)g.hitStop=.03;fx('ring',e.x,e.y,e.r+8,'#b8ffe9');orb(e.x,e.y,D.antigenValue(e,false));if(source!=='c3')complement(e);
   }
@@ -1185,18 +1272,22 @@
     var p=g.p;if(p.inv>0)return;
     amount*=C.contactScale(g);
     if(g.shieldUntil>g.time&&g.shieldHP>0){var blocked=Math.min(amount,g.shieldHP);g.shieldHP-=blocked;amount-=blocked;if(!amount){p.inv=.65;A.play('shield');return;}}
-    p.hp=Math.max(0,p.hp-amount);if(g.lowSince<0&&p.hp>0&&p.hp<g.hero.hp*.12)g.lowSince=g.time;p.inv=.65;g.shakeAt=g.time;g.lastHit=e.kind;A.play('hit');B.vibrate('heavy');fx('ring',p.x,p.y,27,'#fc8876',.3);
+    amount=Q.relicDefense(g,amount,ops);
+    if(amount<=0){p.inv=.65;A.play('shield');return;}
+    p.hp=Math.max(0,p.hp-amount);p.inv=.65;Q.relicAfterHit(g,ops);
+    if(g.lowSince<0&&p.hp>0&&p.hp<g.hero.hp*.12)g.lowSince=g.time;
+    g.shakeAt=g.time;g.lastHit=e.kind;A.play('hit');B.vibrate('heavy');fx('ring',p.x,p.y,27,'#fc8876',.3);
   }
   function movePlayer(dt){
     var p=g.p,dx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
     var dy=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
     if(g.stick && !dx && !dy){dx=g.stick.dx;dy=g.stick.dy;}
     var len=Math.hypot(dx,dy);p.motion=Math.min(1,len);if(len>1){dx/=len;dy/=len;}
-    var speed=g.speed*(Q.occupancy(p)>=g.capacity ? .7 : 1)*Q.fibrin(g,{x:p.x,y:p.y,r:g.radius},true);
+    var speed=g.speed*(Q.occupancy(p)>=g.capacity ? .7 : 1)*Q.relicGroundSpeed(g,Q.fibrin(g,{x:p.x,y:p.y,r:g.radius},true));
     var film=g.films.find(function(v){return !(v.warm>0)&&dist(p,v)<v.r&&v.kind==='toxin';});
-    if(film&&!(film.tickAt>g.time)){hit({kind:'boss_cdiff'},3);film.tickAt=g.time+1;}
+    if(film&&!(film.tickAt>g.time)){hit({kind:'boss_cdiff'},Q.relicToxinDamage(g,3));film.tickAt=g.time+1;}
     if(g.shieldUntil>g.time)speed=g.speed;
-    else if(film||g.films.some(function(v){return !(v.warm>0)&&dist(p,v)<v.r;}))speed*=.56;
+    else if(film||g.films.some(function(v){return !(v.warm>0)&&dist(p,v)<v.r;}))speed*=Q.relicGroundSpeed(g,.56);
     var follow=1-Math.exp(-dt*6);
     p.nucleusX+=(-dx*.15-p.nucleusX)*follow;p.nucleusY+=(-dy*.15-p.nucleusY)*follow;
     if(len)p.angle=Math.atan2(dy,dx);p.x=clamp(p.x+dx*speed*dt,g.hitRadius,W-g.hitRadius);p.y=clamp(p.y+dy*speed*dt,g.hitRadius,H-g.hitRadius);
@@ -1347,6 +1438,21 @@
       var e=nearest(s,function(v){return !v.bossSerial&&!v.mirrorFor&&v.kind!=='virus';},36);
       if(e && !e.bossSerial&&!e.mirrorFor&&e.kind!=='virus'&&dist(e,s)<e.r+4){e.armor=6;s.life=0;}return;
     }
+    if(s.kind==='prism'){
+      var hits=s.hit||(s.hit=[]);
+      if(!s.target||s.target.dead)s.target=Q.prismTarget(g,s,235,hits);
+      var target=s.target,travel=s.speed*dt;
+      if(target){
+        var turn=angle(s,target)-s.a;
+        turn=Math.atan2(Math.sin(turn),Math.cos(turn));
+        s.a+=clamp(turn,-14*dt,14*dt);
+        if(dist(s,target)<=travel+target.r){
+          Q.prismHit(g,s,target,ops);
+          sparks(target.x,target.y,'#ffe39a',3);s.target=null;
+        }
+      }
+      s.x+=Math.cos(s.a)*travel;s.y+=Math.sin(s.a)*travel;return;
+    }
     if(!s.target||s.target.dead)s.target=nearest(s,null,235,s.exclude);
     var t=s.target;if(!t){s.life=0;return;}s.a=angle(s,t);
     if(dist(s,t)<=s.speed*dt+t.r){
@@ -1361,7 +1467,7 @@
       o.age+=dt;o.x+=o.dx*dt;o.y+=o.dy*dt;o.dx*=Math.exp(-4*dt);o.dy*=Math.exp(-4*dt);
       var d=dist(o,g.p);
       var reach=(g.hero.mode==='summon'?150:80)+(g.hero.mode==='cargo'?0:18*g.levels.actin)+(o.value>=2.5?62:0);
-      reach*=1+(g.magnetBonus||0)/100;
+      reach*=(1+(g.magnetBonus||0)/100)*Q.relicMagnet(g);
       if(o.age>.24 && (d<reach||g.rallyUntil>g.time)){var step=Math.min(d,dt*(g.rallyUntil>g.time?430:155));o.x+=(g.p.x-o.x)*step/(d||1);o.y+=(g.p.y-o.y)*step/(d||1);}
       if(o.age>.24 && dist(o,g.p)<g.radius+4){g.xp+=o.value;g.pickupAt=g.time;A.play('pickup');return false;}return true;
     });
@@ -1566,6 +1672,10 @@
     var summary=ending;ending=null;
     el('result-title').textContent=summary.title;el('result-reason').textContent=summary.reason;
     el('atp-earned').textContent='+'+g.earnedAtp+' ATP'+(g.newStamps&&g.newStamps.length?'（含新章奖励 '+25*g.newStamps.length+'）':'')+(g.newMaps.length?'　新战场 · '+g.newMaps.join(' / '):'');
+    if(g.newRelics.length){
+      el('atp-earned').textContent+='　新遗物 · '+g.newRelics.map(function(id){return D.relics[id].name;}).join(' / ');
+      A.play('discover');
+    }
     refreshLoadout();if(g.newStamps&&g.newStamps.length)A.play('stamp');
     resultRow=C.reportRow(g);
     el('report-img').src=R.report(resultRow);
@@ -1644,12 +1754,18 @@
       if(g.p.hp>0){enemyStep(e,dt);if(!e.dead)Q.trackEnemy(g,e,i);}
     });
     if(g.p.hp<=0){finish(false);return;}
+    Q.relicTick(g,dt,ops);
     weapons(dt);g.shots.forEach(function(s){projectile(s,dt);});g.shots=g.shots.filter(function(s){return s.life>0;});
-    pickups(dt);g.enemies=g.enemies.filter(function(e){return !e.dead;});
+    pickups(dt);var relicPickup=Q.relicDropsTick(g,dt,ops);g.enemies=g.enemies.filter(function(e){return !e.dead;});
     g.effects=g.effects.filter(function(v){v.age+=dt;return v.age<v.duration;});
     if(g.mode==='campaign'){
       if(g.bossDead&&(teaching||g.time>=g.duration)){finish(true);return;}
       if(teaching&&g.waveClock>=g.duration){g.lastHit='timeout';finish(false);return;}
+    }
+    if(relicPickup){
+      if(relicPickup==='choose')offerRelic();
+      hud();CP.save(g,H);
+      if(g.pendingRelicDrop)return;
     }
     if(g.xp>=g.next&&!g.upgradeLead){g.upgradeLead=.35;scope.classList.add('level-flash');}
   }
@@ -1713,6 +1829,7 @@
       c.fillStyle='#ebfff6';c.font='bold 11px sans-serif';hudLabel(c,glyphs[k],x,15);
       if(!special)for(var n=0;n<3;n++){c.fillStyle=n<g.levels[k]?'#c7ffac':'#536773';c.fillRect(x-6+n*5,19,3,2);}
     });
+    relicHud(core.length);
     var rows=[],good='#7ff4cb',env='#ffc16f',bad='#ff8ab4';
     function row(name,icon,left,total,col,permanent){if(left>0||permanent)rows.push([name,icon,Math.max(0,left),total,col,permanent]);}
     if(g.event)row(g.event.label,g.event.id==='coffee'?'咖':'夜',g.event.until-g.time,15,g.event.id==='coffee'?good:bad);
@@ -1764,6 +1881,19 @@
       row.lastChild.firstChild.style.transform='scaleX('+clamp(e.hp/e.max,0,1)+')';
     }
   }
+  function relicHud(coreCount){
+    var dock=el('relic-dock');dock.hidden=!g.relics.length;
+    if(dock.hidden)return;
+    dock.style.left=(4+coreCount*27)+'px';
+    var c=hudCanvas('relic-dock',g.relics.length*24,28),labels=[];
+    g.relics.forEach(function(row,i){
+      var relic=D.relics[row.id],tier=relic.levels[row.level-1];
+      var left=Math.max(0,(g.relicState[row.id]||0)-g.time);
+      Art.relicBadge(c,i*24+12,13,row.id,row.level,Math.min(1,left/tier.cooldown));
+      labels.push(relic.short+' Lv.'+row.level+(left?' 冷却中':' 就绪'));
+    });
+    aria('relic-dock',labels.join(' · '));
+  }
   function hud(){
     var p=g.p,clock=C.missionClock(g);
     el('clock-label').textContent=clock.label;el('time').textContent=D.clock(clock.seconds);
@@ -1780,9 +1910,13 @@
     var badge=el('virulence'),banner=el('banner'),mutating=g.mode==='endless'&&g.time-g.mutateAt<3.2;
     badge.hidden=g.mode!=='endless';
     if(!badge.hidden)badge.textContent='毒力 Lv.'+(1+Math.floor(g.time/60));
-    banner.classList.toggle('mutation',mutating);banner.classList.toggle('leaving',!mutating&&g.noticeUntil-g.time<.28);
-    banner.hidden=!mutating&&g.time>g.noticeUntil;
-    if(mutating){var risk=C.virulence(g);banner.textContent=risk.name+' · 毒力 Lv.'+risk.level+'\n'+risk.detail;}
+    var relicAlert=g.relicNoticeUntil>g.time;
+    banner.classList.toggle('relic-alert',relicAlert);
+    banner.classList.toggle('mutation',!relicAlert&&mutating);
+    banner.classList.toggle('leaving',!mutating&&(relicAlert?g.relicNoticeUntil:g.noticeUntil)-g.time<.28);
+    banner.hidden=!relicAlert&&!mutating&&g.time>g.noticeUntil;
+    if(relicAlert)banner.textContent=g.relicNotice;
+    else if(mutating){var risk=C.virulence(g);banner.textContent=risk.name+' · 毒力 Lv.'+risk.level+'\n'+risk.detail;}
     else banner.textContent=g.notice;
     bossHud();
     timeline(g);
@@ -1921,6 +2055,7 @@
   el('restart').addEventListener('click',function(){mode=g.mode;stage=g.stage;missionBrief();});
   el('next-stage').addEventListener('click',function(){if(!g||g.mode!=='campaign'||g.stage>=C.stages.length)return;mode='campaign';stage=g.stage+1;missionBrief();});
   el('pause').addEventListener('click',pause);
+  el('relic-open').addEventListener('click',relicsMenu);
   el('coach-next').addEventListener('click',function(){if(g&&g.coaching)showCoach(coachIndex+1);});
   el('coach-skip').addEventListener('click',function(){if(g&&g.coaching)endCoach();});
   el('back-home').addEventListener('click',function(){stage=g.mode==='campaign'?Math.min(P.data.cleared+1,C.stages.length):stage;g=null;home();});

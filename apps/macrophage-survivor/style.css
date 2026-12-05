@@ -639,3 +639,26 @@ kbd{font:600 10px var(--face);letter-spacing:1px;border-radius:6px;border:1px so
 .changelog-item b{display:block;color:#e7fff6;font-size:13px;line-height:1.4}
 .panel .changelog-item p{margin:5px 0 0;color:#cbe2e4;font-size:12px;line-height:1.6}
 .changelog-close{flex:none;width:100%;margin-top:10px}
+
+#relic-open{flex:none;min-height:44px;margin-left:6px;padding:4px 8px;border:1px solid #796848;border-radius:10px;background:#211f2b;color:#f6daa2;font-size:11px;white-space:nowrap}
+#relic-open.relic-equipped{border-color:#e1bf7e;background:#3a3040;color:#fff1c3}
+#banner.relic-alert,#barrier-readout:not([hidden])~#banner.relic-alert{top:calc(var(--safe-top) + 141px);left:10%;right:10%;max-width:none;height:auto;margin:auto;border:1px solid #886d44;color:#ffe4a0;background:rgba(38,30,42,.84)}
+#relic-dock{position:absolute;top:calc(var(--safe-top) + 52px);pointer-events:none}
+.scope[data-screen=relics] .panel,.scope[data-screen=relic-pick] .panel{border-color:#827351}
+.relic-list{padding-right:2px}
+.relic-card{padding:11px 12px;border:1px solid #48525e;border-radius:13px;background:#122633;color:#deeceb}
+.relic-card+.relic-card{margin-top:8px}
+.relic-card.relic-equipped{border-color:#d3ac6f}
+.relic-heading{display:flex;align-items:center;gap:8px}
+.relic-heading canvas{flex:none;width:44px;height:44px}
+.relic-heading b,.relic-heading small{display:block}
+.relic-heading b{color:#ffe5ab;font-size:16px}
+.relic-heading small,.panel .relic-card p.relic-source:not(.eyebrow),.panel .relic-card p.relic-locked:not(.eyebrow){color:#dfc89c;font-size:11px}
+.panel .relic-card p:not(.eyebrow){margin:6px 0;font-size:13px;line-height:1.45}
+.panel .relic-card p.relic-science:not(.eyebrow){color:#b9d3d3;font-size:12px}
+.relic-levels{padding:0;margin:8px 0;list-style:none;font-size:12px;line-height:1.45}
+.relic-levels li{display:grid;grid-template-columns:34px 1fr;gap:5px;padding:4px 0;border-top:1px solid #32424d}
+.relic-levels b{color:#ffd993}
+.relic-action{min-height:44px;padding:7px 10px;border:1px solid #876f4b;border-radius:10px;background:#30293a;color:#ffe7ad;font-size:13px}
+.relic-actions{display:grid;gap:6px;margin-top:9px}
+.pause-relic{border-color:#a68459;background:#2c2b3d;color:#ffe6ac}

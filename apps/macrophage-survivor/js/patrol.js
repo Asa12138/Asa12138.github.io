@@ -71,7 +71,8 @@
       eventSchedule:[45,90,135],nextEventIdx:0,lastEvent:'',antibioticWaveAt:0,wavePending:false,survivedAntibiotic:false,vaccineTested:false,
       phages:[],phageKills:0,fullBounces:0,pneumoStreak:0,bestPneumoStreak:0,fullDeath:false,ateProbiotic:false,
       fibrinNets:[],nextFibrin:20,nextBreath:15,windUntil:0,windDir:-1,bifidos:[],nextBifido:8,hearts:[],barrier:100,
-      netEnergy:0,netUntil:0,netTick:0,netTicks:0,netX:null,netY:null,laserIn:0,army:[],armyCap:0,summonIn:0,delayedC3:[],rays:[]});
+      netEnergy:0,netUntil:0,netTick:0,netTicks:0,netX:null,netY:null,laserIn:0,army:[],armyCap:0,summonIn:0,delayedC3:[],rays:[],
+      relics:[],relicDrops:[],relicState:{},relicLinks:[],pendingRelicDrop:null,relicBonusAtp:0,newRelics:[]});
     g.p.hp=g.hero.hp;
     var count=1+Math.floor(Math.random()*2);g.phageSchedule=[];
     while(count--)g.phageSchedule.push(30+Math.random()*120);g.phageSchedule.sort(function(a,b){return a-b;});
@@ -295,6 +296,181 @@
     });
   }
   function bounded(value,min,max){return Math.max(min,Math.min(max,value));}
+  function relicLevel(g,id){
+    var row=(g.relics||[]).find(function(slot){return slot.id===id;});
+    return row?row.level:0;
+  }
+  function relicTier(g,id){
+    var level=relicLevel(g,id);
+    return level?D.relics[id].levels[level-1]:null;
+  }
+  function relicSpeed(g){
+    var tier=relicTier(g,'biofilm_tendrils');
+    return tier?1+tier.speed:1;
+  }
+  function relicMagnet(g){
+    var tier=relicTier(g,'biofilm_tendrils');
+    return tier?1+tier.magnet:1;
+  }
+  function relicGroundSpeed(g,multiplier){
+    var tier=relicTier(g,'spore_carapace');
+    return tier?1-(1-multiplier)*(1-tier.resist):multiplier;
+  }
+  function relicToxinDamage(g,damage){
+    return relicLevel(g,'spore_carapace')?damage*.5:damage;
+  }
+  function spawnRelicDrop(g,e,ops){
+    var id=D.bossRelicMap[e.kind],relic=D.relics[id];
+    if(!relic||!e.bossSerial||e.elite||e.mirrorFor||e.coreFor)return;
+    var x=bounded(e.x,26,W-26),y=bounded(e.y,44,ops.height()-44),a=Math.random()*TAU;
+    g.relicDrops.push({id:id,bossKind:e.kind,x:x,y:y,dx:Math.cos(a)*42,dy:Math.sin(a)*42,age:0,life:45});
+    ops.fx('ring',x,y,52,relic.accent,.65);
+    ops.notice('首领遗物掉落 · '+relic.name,4);
+  }
+  function rememberRelic(g,id,ops){
+    var profile=window.PatrolProfile;
+    var unlock=ops.unlockRelic||(profile&&profile.unlockRelic);
+    if(unlock&&unlock(id))g.newRelics.push(id);
+  }
+  function activateRelic(g,id,ops){
+    var relic=D.relics[id];
+    g.relicState[id]=g.time+(id==='biofilm_tendrils'?relic.levels[0].cooldown:0);
+    rememberRelic(g,id,ops);
+    ops.sound('equip');ops.float('已装备 '+relic.short,g.p.x,g.p.y-g.radius,relic.accent);
+    ops.stats();
+  }
+  function relicRecovery(g,hp,atp,ops){
+    var p=g.p;
+    p.hp=Math.min(g.hero.hp,p.hp+hp);
+    for(var i=0;i<3;i++){
+      var a=i*TAU/3;
+      ops.orb(bounded(p.x+Math.cos(a)*20,8,W-8),bounded(p.y+Math.sin(a)*20,8,ops.height()-8),5,false,true);
+    }
+    g.relicBonusAtp=(g.relicBonusAtp||0)+atp;
+  }
+  function collectRelicDrop(g,drop,ops){
+    var id=drop.id,relic=D.relics[id],slot=g.relics.find(function(row){return row.id===id;});
+    if(!relic||g.pendingRelicDrop)return;
+    if(slot){
+      if(slot.level<D.relicMaxLevel){
+        var oldCooldown=relic.levels[slot.level-1].cooldown,left=(g.relicState[id]||0)-g.time;
+        slot.level++;
+        if(left>0)g.relicState[id]=g.time+left*relic.levels[slot.level-1].cooldown/oldCooldown;
+        ops.float(relic.short+'共鸣 Lv.'+slot.level,g.p.x,g.p.y-g.radius,relic.accent);
+        ops.sound('super');ops.stats();return 'upgraded';
+      }
+      relicRecovery(g,20,15,ops);
+      ops.float('遗物过载 +15 ATP',g.p.x,g.p.y-g.radius,relic.accent);
+      ops.sound('super');return 'overload';
+    }
+    if(g.relics.length<D.relicSlotCap){
+      g.relics.push({id:id,level:1});activateRelic(g,id,ops);return 'equipped';
+    }
+    g.pendingRelicDrop={id:id,bossKind:drop.bossKind};
+    return 'choose';
+  }
+  function replaceRelic(g,slotIndex,id,ops){
+    if(!g.pendingRelicDrop||g.pendingRelicDrop.id!==id||!g.relics[slotIndex]||!D.relics[id]||relicLevel(g,id))return false;
+    delete g.relicState[g.relics[slotIndex].id];
+    g.relics[slotIndex]={id:id,level:1};g.pendingRelicDrop=null;
+    activateRelic(g,id,ops);return true;
+  }
+  function salvageRelic(g,id,ops){
+    if(!g.pendingRelicDrop||g.pendingRelicDrop.id!==id||!D.relics[id])return false;
+    g.pendingRelicDrop=null;rememberRelic(g,id,ops);relicRecovery(g,25,10,ops);
+    ops.float('遗物回收 +10 ATP',g.p.x,g.p.y-g.radius,D.relics[id].accent);
+    ops.sound('super');return true;
+  }
+  function relicDropsTick(g,dt,ops){
+    if(!g.relicDrops.length||g.pendingRelicDrop)return;
+    var p=g.p,h=ops.height(),damping=Math.exp(-4*dt),result;
+    g.relicDrops=g.relicDrops.filter(function(drop){
+      drop.life-=dt;if(drop.life<=0)return false;
+      drop.age+=dt;
+      drop.x=bounded(drop.x+drop.dx*dt,18,W-18);drop.y=bounded(drop.y+drop.dy*dt,25,h-25);
+      drop.dx*=damping;drop.dy*=damping;
+      if(g.pendingRelicDrop)return true;
+      var distance=dist(drop,p);
+      if(distance<95){
+        var pull=Math.min(distance,165*dt)/(distance||1);
+        drop.x+=(p.x-drop.x)*pull;drop.y+=(p.y-drop.y)*pull;
+      }
+      if(drop.age>.35&&dist(drop,p)<g.radius+14){result=collectRelicDrop(g,drop,ops);return false;}
+      return true;
+    });
+    return result;
+  }
+  function relicPulse(g,radius,amount,ink,source,ops){
+    var p=g.p,h=ops.height();
+    ops.fx('ring',p.x,p.y,radius,ink,.48);
+    g.enemies.forEach(function(e,index){
+      if(e.dead||dist(p,e)>radius)return;
+      ops.damage(e,amount,false,undefined,null,source);
+      if(source!=='plasmid_crown'||e.dead||e.bossSerial||e.captain||e.coreFor||e.mirrorFor)return;
+      var a=Math.atan2(e.y-p.y,e.x-p.x);
+      e.x=bounded(e.x+22*Math.cos(a),6,W-6);e.y=bounded(e.y+22*Math.sin(a),8,h-8);
+      trackEnemy(g,e,index);
+    });
+  }
+  function relicDefense(g,amount,ops){
+    var id='plasmid_crown',tier=relicTier(g,id);
+    if(amount<=0||!tier||g.relicState[id]>g.time)return amount;
+    g.relicState[id]=g.time+tier.cooldown;
+    relicPulse(g,72,tier.damage,D.relics[id].color,id,ops);
+    ops.float('质粒反震',g.p.x,g.p.y-g.radius,D.relics[id].accent);
+    return Math.max(0,amount-Math.max(4,amount*tier.reduction));
+  }
+  function relicAfterHit(g,ops){
+    var id='spore_carapace',tier=relicTier(g,id),p=g.p;
+    if(!tier||p.hp>g.hero.hp*.35||g.relicState[id]>g.time)return;
+    g.relicState[id]=g.time+tier.cooldown;
+    p.hp=Math.min(g.hero.hp,Math.max(0,p.hp)+g.hero.hp*tier.heal);p.inv=Math.max(p.inv,.8);
+    relicPulse(g,90,tier.damage,D.relics[id].color,id,ops);
+    ops.float('芽孢复苏',p.x,p.y-g.radius,D.relics[id].accent);ops.sound('super');
+  }
+  function prismHit(g,shot,target,ops){
+    if(!shot.hit)shot.hit=[];
+    if(shot.hit.indexOf(target)>=0||target.dead)return;
+    shot.hit.push(target);
+    if(D.capsule(target.kind)&&!target.mark){target.mark=true;g.marked=(g.marked||0)+1;}
+    ops.damage(target,shot.damage,true,shot.a,null,'prism');
+  }
+  function prismTarget(g,at,range,hit){
+    return nearest(nearby(g,at,range),at,function(e){return hit.indexOf(e)<0&&dist(at,e)<=range;});
+  }
+  function prismTick(g,ops){
+    var id='capsule_prism',tier=relicTier(g,id),p=g.p,ready=g.relicState[id]||0;
+    if(!tier||ready>g.time)return;
+    var bolt=nearest(g.shots,p,function(s){return s.life>0&&(s.kind==='sporebolt'||s.kind==='plasmid')&&dist(p,s)<=46;});
+    if(!bolt&&g.time-ready<1.5)return;
+    var target=prismTarget(g,p,140,[]);
+    if(!target&&!bolt)return;
+    g.relicState[id]=g.time+tier.cooldown;
+    if(bolt){bolt.life=0;ops.fx('ring',bolt.x,bolt.y,22,D.relics[id].accent,.3);}
+    var aim=target||bolt,a=Math.atan2(aim.y-p.y,aim.x-p.x);
+    for(var i=0;i<tier.count;i++){
+      g.shots.push({kind:'prism',x:p.x,y:p.y,target:target,a:a+(i-(tier.count-1)/2)*.28,damage:tier.damage,speed:260,life:1.5,hit:[]});
+    }
+  }
+  function tendrilsTick(g,ops){
+    var id='biofilm_tendrils',tier=relicTier(g,id),p=g.p;
+    if(!tier||g.relicState[id]>g.time)return;
+    g.relicState[id]=g.time+tier.cooldown;
+    nearby(g,p,115).filter(function(e){return !e.dead&&dist(p,e)<=115;}).sort(function(a,b){return dist(p,a)-dist(p,b);})
+      .slice(0,tier.count).forEach(function(e){
+        if(e.dead)return;
+        e.slowUntil=Math.max(e.slowUntil||0,g.time+1.2);
+        g.relicLinks.push({x:e.x,y:e.y,until:g.time+.28});
+        ops.damage(e,tier.damage,false,undefined,null,id);
+        p.hp=Math.min(g.hero.hp,p.hp+tier.heal);
+      });
+  }
+  function relicTick(g,dt,ops){
+    // Ready times are absolute simulation times so a pause freezes every relic.
+    if(g.p.hp>0)relicAfterHit(g,ops);
+    prismTick(g,ops);tendrilsTick(g,ops);
+    if(g.relicLinks.length)g.relicLinks=g.relicLinks.filter(function(link){return link.until>g.time;});
+  }
   function atEdge(e,h,dx,dy){
     return {x:bounded(e.x+dx,20,W-20),y:bounded(e.y+dy,28,h-28)};
   }
@@ -533,7 +709,10 @@
     return ids;
   }
   function levelUp(g){if(g.event&&g.event.id==='stayup'&&g.time<g.event.until){g.nightLevels=(g.nightLevels||0)+1;if(g.nightLevels>=2)g.nightStamp=true;}}
-  window.PatrolRules={netRadius:netRadius,inNet:inNet,armyInterval:armyInterval,onRemoval:onRemoval,bossDefense:bossDefense,levelUp:levelUp,bossAction:bossAction,phaseImpact:phaseImpact,countClear:countClear,waveCleared:waveCleared,config:config,occupancy:occupancy,tally:tally,event:event,clocks:clocks,phages:phages,fibrin:fibrin,
+  window.PatrolRules={relicLevel:relicLevel,relicSpeed:relicSpeed,relicMagnet:relicMagnet,relicGroundSpeed:relicGroundSpeed,relicToxinDamage:relicToxinDamage,
+    spawnRelicDrop:spawnRelicDrop,collectRelicDrop:collectRelicDrop,replaceRelic:replaceRelic,salvageRelic:salvageRelic,
+    relicDropsTick:relicDropsTick,relicDefense:relicDefense,relicAfterHit:relicAfterHit,relicTick:relicTick,prismHit:prismHit,prismTarget:prismTarget,
+    netRadius:netRadius,inNet:inNet,armyInterval:armyInterval,onRemoval:onRemoval,bossDefense:bossDefense,levelUp:levelUp,bossAction:bossAction,phaseImpact:phaseImpact,countClear:countClear,waveCleared:waveCleared,config:config,occupancy:occupancy,tally:tally,event:event,clocks:clocks,phages:phages,fibrin:fibrin,
     cargoDuration:cargoDuration,rebuildGrid:rebuildGrid,trackEnemy:trackEnemy,nearby:nearby,armoredCaptain:armoredCaptain,netRoot:netRoot,
     enemyTraits:enemyTraits,alkali:alkali,cargoStep:cargoStep,environmental:environmental,barrier:barrier,heroTick:heroTick,neutroKill:neutroKill,stamps:stamps};
 }());

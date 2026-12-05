@@ -356,5 +356,108 @@
     var c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
     for(var i=0;i<marks;i++){var span=w/marks;line(c,i*span+2,7,(i+1)*span-2,7,i<Math.ceil(marks*fraction)?col:'#496578',4);}
   }
-  window.PatrolArt={hero:hero,special:special,microbes:microbes,organ:organ,extras:extras,beams:beams,status:status,charge:charge};
+  function relicRing(c,r,ink,width){
+    c.beginPath();c.arc(0,0,r,0,tau);c.strokeStyle=ink;c.lineWidth=width;c.stroke();
+  }
+  function relicGem(c,id,r,t){
+    var relic=window.ImmuneData.relics[id];
+    c.save();c.scale(r,r);
+    var fill=c.createLinearGradient(-.7,-1,.8,1);
+    fill.addColorStop(0,relic.color);fill.addColorStop(.32,'#20374d');fill.addColorStop(1,'#13192c');
+    c.rotate(Math.PI/8);contour(c,8,1,0);c.fillStyle=fill;c.fill();
+    c.strokeStyle=relic.accent;c.lineWidth=.055;c.stroke();c.rotate(-Math.PI/8);
+    c.shadowColor=relic.color;c.shadowBlur=r*.35;
+    if(id==='plasmid_crown'){
+      c.beginPath();c.ellipse(0,0,.54,.25,t*.8,tau*.12,tau*1.02);
+      c.lineWidth=.11;c.strokeStyle=relic.color;c.stroke();
+      dot(c,.5*Math.cos(t*.8),.5*Math.sin(t*.8),.13,relic.accent);
+    }else if(id==='spore_carapace'){
+      oval(c,0,0,.46,.25,-.58,relic.color);oval(c,-.08,-.05,.23,.09,-.58,relic.accent);
+    }else if(id==='capsule_prism'){
+      c.rotate(Math.PI/2);contour(c,3,.57,0);c.strokeStyle=relic.color;c.lineWidth=.07;c.stroke();
+      dot(c,0,0,.14,relic.accent);
+    }else{
+      for(var i=0;i<3;i++){
+        c.save();c.rotate(i*tau/3+t*.28);c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(.28,-.26,.52,0);
+        c.strokeStyle=relic.color;c.lineWidth=.09;c.stroke();dot(c,.52,0,.1,relic.accent);c.restore();
+      }
+    }
+    c.restore();
+  }
+  function relicWearables(c,x,y,r,t,relics,state){
+    (relics||[]).forEach(function(row,index){
+      var relic=row&&window.ImmuneData.relics[row.id];
+      if(!relic)return;
+      var ready=!state||!(state[row.id]>t),reach=1.16+index*.15;
+      c.save();c.translate(x,y);c.scale(r,r);
+      if(row.id==='plasmid_crown'){
+        c.globalAlpha=ready?.2+.12*Math.sin(t*4):.06;
+        relicRing(c,reach+.08,relic.accent,.09);
+        c.globalAlpha=.85;relicRing(c,reach,relic.color,.026);
+        for(var i=0;i<6;i++){
+          var a=t*.9+i*tau/6,xx=Math.cos(a)*reach,yy=Math.sin(a)*reach;
+          dot(c,xx,yy,.07,i%2?relic.color:relic.accent);dot(c,xx-.02,yy-.023,.023,'#fff6ec');
+        }
+      }else if(row.id==='spore_carapace'){
+        c.globalAlpha=ready?.97:.43;
+        for(var j=0;j<3;j++){
+          var q=-t*.75+j*tau/3;
+          c.save();c.rotate(q);c.translate(reach,0);c.rotate(Math.PI/2);
+          oval(c,0,0,.20,.105,0,'#875b33');oval(c,0,-.025,.17,.076,0,relic.color);
+          oval(c,-.047,-.045,.073,.032,0,relic.accent);c.restore();
+        }
+      }else if(row.id==='capsule_prism'){
+        c.rotate(-t*.43);contour(c,7,reach+.08,0);
+        c.globalAlpha=ready?.8:.35;
+        var iridescence=c.createLinearGradient(-1.2,1.2,1.2,-1.2);
+        iridescence.addColorStop(0,relic.color);iridescence.addColorStop(.5,'#a49fed');iridescence.addColorStop(1,relic.accent);
+        c.strokeStyle=iridescence;c.lineWidth=.042;c.stroke();
+        c.translate(reach+.08,0);contour(c,4,.109,0);c.fillStyle=relic.accent;c.fill();
+      }else{
+        for(var k=0;k<4;k++){
+          var wave=Math.sin(t*3+k*1.6)*.19;
+          c.save();c.rotate(k*tau/4+.48+t*.22);
+          c.beginPath();c.moveTo(1,0);c.bezierCurveTo(1.09,wave*.4,reach+.15,wave-.19,reach+.25,wave);
+          c.lineWidth=.058;c.lineCap='round';c.strokeStyle=relic.color;c.globalAlpha=.86;c.stroke();
+          dot(c,reach+.25,wave,.088,'#327c68');dot(c,reach+.239,wave-.02,.056,relic.accent);c.restore();
+        }
+      }
+      c.restore();
+    });
+  }
+  function relicDrop(c,drop,t){
+    var relic=window.ImmuneData.relics[drop.id];
+    if(!relic)return;
+    var glow=.5+.5*Math.sin(t*4.5),lift=16+Math.sin(t*3.2)*3;
+    c.save();c.translate(drop.x,drop.y);c.globalAlpha=Math.min(1,drop.life/2);
+    var alpha=c.globalAlpha;
+    var beam=c.createLinearGradient(0,-48,0,5);
+    beam.addColorStop(0,'rgba(255,226,136,0)');beam.addColorStop(1,'rgba(255,226,136,.42)');
+    c.beginPath();c.moveTo(-5,-50);c.lineTo(5,-50);c.lineTo(13,2);c.lineTo(-13,2);c.closePath();
+    c.fillStyle=beam;c.fill();
+    c.beginPath();c.ellipse(0,0,17+glow*5,7+glow*2,0,0,tau);
+    c.globalAlpha=alpha*(.5+glow*.46);c.strokeStyle=relic.accent;c.lineWidth=1.35;c.stroke();
+    c.globalAlpha=alpha;c.translate(0,-lift);relicGem(c,drop.id,13,t);c.restore();
+  }
+  function relicIcon(cv,id,size,t){
+    var d=Math.min(window.devicePixelRatio||1,2),side=Math.ceil(size*d);
+    if(cv.width!==side||cv.height!==side){cv.width=side;cv.height=side;}
+    var c=cv.getContext('2d');
+    c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,size,size);
+    c.save();c.translate(size/2,size/2);relicGem(c,id,size*.43,t);c.restore();
+  }
+  function relicBadge(c,x,y,id,level,cooldown){
+    c.save();c.translate(x,y);
+    c.beginPath();c.moveTo(-10,-9);c.lineTo(0,-12);c.lineTo(10,-9);c.lineTo(8,4);
+    c.quadraticCurveTo(6,8,0,10);c.quadraticCurveTo(-6,8,-8,4);c.closePath();
+    c.fillStyle='#17293b';c.fill();c.strokeStyle=cooldown?'#91795b':'#ffe082';c.lineWidth=1;c.stroke();
+    c.save();c.translate(0,-2);relicGem(c,id,6,0);c.restore();
+    if(cooldown){
+      c.beginPath();c.arc(0,-2,7,-Math.PI/2,-Math.PI/2+tau*(1-cooldown));
+      c.strokeStyle='#ffe3a8';c.lineWidth=.85;c.stroke();
+    }
+    for(var i=0;i<level;i++)dot(c,(i-(level-1)/2)*4,6,1.12,'#ffdb79');
+    c.restore();
+  }
+  window.PatrolArt={relicWearables:relicWearables,relicDrop:relicDrop,relicIcon:relicIcon,relicBadge:relicBadge,hero:hero,special:special,microbes:microbes,organ:organ,extras:extras,beams:beams,status:status,charge:charge};
 }());

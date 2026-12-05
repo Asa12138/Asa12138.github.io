@@ -175,14 +175,58 @@
     }).join(' · ');
   }
   var releaseNote={
-    version:'1.0.5',
-    title:'V1.0.5 版本更新公告',
+    version:'1.0.6',
+    title:'V1.0.6 版本更新公告',
     items:[
-      ['新增高阶防线（第 9–12 关）','防线战役扩展至 12 关。第 9 关起加入词缀首领、重装队长与耐药菌潮，第 12 关迎来三首领屏障终战（支持三血条同屏显示）；第 1–8 关同步适度上调了精英与首领强度。'],
-      ['中性粒细胞诱捕网平衡','「胞外诱捕网」由全屏改为在释放处张开 120 半径局部网域，绞杀伤害由 4 段 × 18 调整为 5 段 × 12（共 60 点）；网域生效期间暂停蓄能，触杀蓄能、回血及病毒颗粒充能同步下调。'],
-      ['全职业、技能与榜单优化','下调树突状细胞炮台与光环叠伤；优化「高压酸雾排空」不再打断远程职业技能，排空消化舱可增伤并掉落抗原；增强巨噬细胞「伪足猛扑」、补体 C3b、细胞因子风暴、免疫突触猎杀阵与 MAC 破盾上限；无尽深渊结算现已自动上传成绩至平台榜。']
+      ['新增 Boss 掉落物与「首领遗物」装备','击败 MRSA 菌王、芽孢巨兽、巨荚膜母体或生物被膜母巢时，将在原地掉落对应首领遗物晶核。靠近拾取即可穿戴在免疫细胞身上，细胞外观实时展示专属配饰（紫金质粒皇冠、琥珀芽孢甲壳、棱光多糖晶冠、青脉共鸣菌丝）。'],
+      ['双槽装备、共鸣升阶与满槽回收','局内最多同时装备 2 件首领遗物，提供周期护膜反震、抗减速与危急复苏、弹幕拦截与穿透金刺、移速拾取与群体虹吸回血。拾取同款自动共鸣升阶（最高 Lv.3），满级再次拾取触发过载回血、大额经验与 +15 ATP；满槽遇新遗物可自由替换或分解回收。'],
+      ['观测站「首领遗物匣」与关底自动回收','已拾取或关底自动回收的遗物会永久收录至首页「首领遗物匣」，出战前可预装 1 件开局穿戴；战斗 HUD、暂停构筑页与巡逻战报同步支持遗物展示，并完全兼容历史存档与断点。']
     ]
   };
   window.DisplayTier={speedTier:speedTier,reachTier:reachTier,digestTier:digestTier,tierDesc:tierDesc,upgradeDelta:upgradeDelta};
-  window.ImmuneData = {releaseNote:releaseNote,bossKinds:bossKinds,capsule:capsule,cargoSlots:cargoSlots,infected:infected,vulnerability:vulnerability,cooldownScale:cooldownScale,actives:actives,stampHints:stampHints,nextXP:nextXP,antigenValue:antigenValue,heroes:heroes,maps:maps,events:events,achievements:achievements,memorySkills:memorySkills,species:species,upgrades:upgrades,supers:supers,tips:tips,clock:clock};
+  var bossRelicMap={boss:'plasmid_crown',boss_cdiff:'spore_carapace',boss_crypto:'capsule_prism',boss_biofilm:'biofilm_tendrils'};
+  var relicSlotCap=2,relicMaxLevel=3;
+  var relics=Object.assign(Object.create(null),{
+    plasmid_crown:{
+      name:'紫金质粒皇冠',short:'质粒冠',glyph:'冠',color:'#d8a6ff',accent:'#ffd875',bossKind:'boss',
+      tag:'周期护膜 · 受击反震',unlockHint:'击败第 5 关或无尽深渊中的 MRSA 耐药菌王解锁',
+      science:'夺取耐药菌王的耐药质粒，将其改写为细胞膜外抗压屏障。',
+      levels:[
+        {cooldown:9,reduction:.45,damage:24,desc:'每 9 秒生成护膜，抵挡单次伤害的 45%（至少抵挡 4 点）。破膜时反震 72px，造成 24 伤害并击退小怪。'},
+        {cooldown:7.5,reduction:.55,damage:36,desc:'每 7.5 秒生成护膜，抵挡单次伤害的 55%（至少抵挡 4 点）。破膜时反震 72px，造成 36 伤害并击退小怪。'},
+        {cooldown:6,reduction:.65,damage:50,desc:'每 6 秒生成护膜，抵挡单次伤害的 65%（至少抵挡 4 点）。破膜时反震 72px，造成 50 伤害并击退小怪。'}
+      ]
+    },
+    spore_carapace:{
+      name:'琥珀芽孢甲壳',short:'芽孢甲',glyph:'壳',color:'#f2c976',accent:'#fff3ba',bossKind:'boss_cdiff',
+      tag:'抗减速 · 危急复苏',unlockHint:'击败第 6 关或无尽深渊中的芽孢巨兽解锁',
+      science:'仿生芽孢抗逆外壳，将剧毒休眠机制转化为免疫细胞应急再生。',
+      levels:[
+        {cooldown:28,resist:.5,heal:.22,damage:35,desc:'减免 50% 地面减速，毒滩伤害减半。生命降至 35% 时回复最大生命的 22%，释放 90px、35 伤害的冲击波。冷却 28 秒。'},
+        {cooldown:24,resist:.7,heal:.28,damage:50,desc:'减免 70% 地面减速，毒滩伤害减半。生命降至 35% 时回复最大生命的 28%，释放 90px、50 伤害的冲击波。冷却 24 秒。'},
+        {cooldown:20,resist:1,heal:.35,damage:68,desc:'免疫地面减速，毒滩伤害减半。生命降至 35% 时回复最大生命的 35%，释放 90px、68 伤害的冲击波。冷却 20 秒。'}
+      ]
+    },
+    capsule_prism:{
+      name:'棱光多糖晶冠',short:'棱光冠',glyph:'棱',color:'#b8f3ff',accent:'#ffe39a',bossKind:'boss_crypto',
+      tag:'拦截弹幕 · 金核反击',unlockHint:'击败第 7 关或无尽深渊中的巨荚膜母体解锁',
+      science:'驯化隐球菌多糖荚膜与折射特性，偏折来袭弹幕并反击穿透光刺。',
+      levels:[
+        {cooldown:3.5,count:2,damage:16,desc:'每 3.5 秒可拦截 46px 内的弹幕，或蓄满后攻击近敌。发射 2 道金刺，每道造成 16 穿透伤害并破荚膜。'},
+        {cooldown:2.8,count:3,damage:22,desc:'每 2.8 秒可拦截 46px 内的弹幕，或蓄满后攻击近敌。发射 3 道金刺，每道造成 22 穿透伤害并破荚膜。'},
+        {cooldown:2.2,count:4,damage:28,desc:'每 2.2 秒可拦截 46px 内的弹幕，或蓄满后攻击近敌。发射 4 道金刺，每道造成 28 穿透伤害并破荚膜。'}
+      ]
+    },
+    biofilm_tendrils:{
+      name:'青脉共鸣菌丝',short:'共鸣丝',glyph:'丝',color:'#79efb8',accent:'#d6ffea',bossKind:'boss_biofilm',
+      tag:'移速拾取 · 群体虹吸',unlockHint:'击败第 8 关或无尽深渊中的生物被膜母巢解锁',
+      science:'反向接管生物被膜的群体感应网络，抽取周围病原体活力滋养自身。',
+      levels:[
+        {cooldown:1.8,count:2,speed:.08,magnet:.18,damage:10,heal:.8,desc:'移速 +8%，拾取范围 +18%。每 1.8 秒虹吸 115px 内最多 2 敌，每条连线造成 10 伤害并减速，回复 0.8 生命。'},
+        {cooldown:1.4,count:3,speed:.12,magnet:.26,damage:15,heal:1.1,desc:'移速 +12%，拾取范围 +26%。每 1.4 秒虹吸 115px 内最多 3 敌，每条连线造成 15 伤害并减速，回复 1.1 生命。'},
+        {cooldown:1.1,count:4,speed:.16,magnet:.35,damage:21,heal:1.5,desc:'移速 +16%，拾取范围 +35%。每 1.1 秒虹吸 115px 内最多 4 敌，每条连线造成 21 伤害并减速，回复 1.5 生命。'}
+      ]
+    }
+  });
+  window.ImmuneData = {relics:relics,bossRelicMap:bossRelicMap,relicSlotCap:relicSlotCap,relicMaxLevel:relicMaxLevel,releaseNote:releaseNote,bossKinds:bossKinds,capsule:capsule,cargoSlots:cargoSlots,infected:infected,vulnerability:vulnerability,cooldownScale:cooldownScale,actives:actives,stampHints:stampHints,nextXP:nextXP,antigenValue:antigenValue,heroes:heroes,maps:maps,events:events,achievements:achievements,memorySkills:memorySkills,species:species,upgrades:upgrades,supers:supers,tips:tips,clock:clock};
 }());

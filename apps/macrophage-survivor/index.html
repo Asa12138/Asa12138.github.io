@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN" data-type="software">
 <head>
-<meta charset="utf-8"><meta name="application-version" content="1.0.5">
+<meta charset="utf-8"><meta name="application-version" content="1.0.6">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07131e">
 <meta name="page-type" content="software"><meta name="site-kind" content="gaming">
@@ -22,9 +22,9 @@
 <fieldset id="home" class="screen" aria-label="免疫观测站" disabled><div class="home-layout">
 <div class="cover-top"><button id="settings-open" class="sound" aria-label="设置" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 1-2h4l1 2 2 1 2 .1 2 3.5-1.1 2V13l1.1 2-2 3.5-2 .2-2 1-1 2.3h-4l-1-2.3-2-1-2-.2L3 15l1.1-2v-2.4L3 8.6l2-3.5 2-.1Z"/><circle cx="12" cy="12" r="3.2"/></svg></button>
 <button id="wallet-pill" class="funds" aria-label="ATP 余额，打开细胞培养室" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8.5 5v10L12 22l-8.5-5V7Z M13.2 6.5l-5 6h3.6l-1 5 5-7h-3.4Z"/></svg><b id="wallet">0 ATP</b><small>培养 ›</small></button><button id="science-open" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2.5 5.2v12.5c3-.8 6-.6 9.5 1.5 3.5-2.1 6.5-2.3 9.5-1.5V5.2C19 4 15 4 12 6Zm0 0v13M5.5 8l3 .6M15.5 8.6l3-.6"/></svg>免疫科普</button></div>
-<div class="titleblock"><div class="title-meta"><p>MACROPHAGE SURVIVOR <i>V1.0.5</i></p><button id="rank-open" aria-label="查看称号和排行"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v8c0 4-4 6-7 8-3-2-7-4-7-8Z M8.5 10l3.5-2.3 3.5 2.3 M8.5 13.5l3.5-2.3 3.5 2.3"/></svg><b id="rank-label">见习巡逻员</b></button></div><h1>巨噬幸存者<span>免疫防线</span></h1></div>
+<div class="titleblock"><div class="title-meta"><p>MACROPHAGE SURVIVOR <i>V1.0.6</i></p><button id="rank-open" aria-label="查看称号和排行"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v8c0 4-4 6-7 8-3-2-7-4-7-8Z M8.5 10l3.5-2.3 3.5 2.3 M8.5 13.5l3.5-2.3 3.5 2.3"/></svg><b id="rank-label">见习巡逻员</b></button></div><h1>巨噬幸存者<span>免疫防线</span></h1></div>
 <div id="stage" aria-label="左右滑动切换出战细胞"><canvas id="hero-view" aria-hidden="true"></canvas><button id="prev-hero" aria-label="上一位细胞">‹</button><button id="next-hero" aria-label="下一位细胞">›</button><p id="boot-status" role="status">正在准备显微视野… 如长时间停留，请重新打开。</p></div>
-<div id="stage-caption" aria-live="polite" aria-atomic="true"><div class="spec-name"><b id="hero-name">巨噬细胞</b><small id="hero-trait">吞噬与消化</small><small id="hero-active">主动 · 伪足猛扑</small></div><div id="hero-stats"><span>生命<b id="hero-hp">100</b></span><span>移速<b id="hero-speed">2档</b></span></div></div>
+<div id="stage-caption" aria-live="polite" aria-atomic="true"><div class="spec-name"><b id="hero-name">巨噬细胞</b><small id="hero-trait">吞噬与消化</small><small id="hero-active">主动 · 伪足猛扑</small></div><div id="hero-stats"><span>生命<b id="hero-hp">100</b></span><span>移速<b id="hero-speed">2档</b></span></div><button id="relic-open" type="button" aria-haspopup="dialog">遗物匣 0/4</button></div>
 <div class="cover-bottom">
 <div class="mode-switch" role="group" aria-label="巡逻模式"><button id="mode-campaign" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v5c0 5-5 8-8 10-3-2-8-5-8-10V6Z M8 11h8m-4-4v8"/></svg>防线战役</button><button id="mode-endless" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-3.3-3.4-5-5.8-5-5.7 0-5.7 10 0 10 2.4 0 4-2 5.8-5s3.4-5 5.8-5c5.7 0 5.7 10 0 10-2.4 0-4-2-5.8-5Z"/></svg>无尽深渊</button></div>
 <div class="route-line"><button id="route-open"><b id="route-label">第 1 关 · 破口初阵</b><span aria-hidden="true">›</span></button><button id="choose-map" disabled>器官战场</button><button id="new-run" class="text-btn" hidden>另开一局</button></div>
@@ -49,7 +49,7 @@
 <div id="cargo"><span id="cargo-title">溶酶体消化舱</span><b id="cargo-num"></b><canvas id="slots" aria-hidden="true"></canvas></div>
 <div id="fixed-stick" hidden aria-hidden="true"><i></i></div>
 <div id="active-pad" hidden><button id="active-1" aria-label="职业主动技能" aria-keyshortcuts="J Space" title="职业技能（J 或空格）"><canvas aria-hidden="true"></canvas><b></b></button><button id="active-2" aria-label="战术主动技能" aria-keyshortcuts="K E" title="战术技能（K 或 E）"><canvas aria-hidden="true"></canvas><b></b></button></div>
-<canvas id="core-dock" aria-label="常驻技能"></canvas><div id="barrier-readout" role="meter" aria-label="血脑屏障完整度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" hidden><span>血脑屏障</span><b id="barrier-percent">100%</b></div><canvas id="status-rings" aria-label="短效状态"></canvas><div id="threat" hidden aria-label="增援方位预警"></div><p id="banner" hidden role="status"></p></div>
+<canvas id="core-dock" aria-label="常驻技能"></canvas><canvas id="relic-dock" aria-label="首领遗物" hidden></canvas><div id="barrier-readout" role="meter" aria-label="血脑屏障完整度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" hidden><span>血脑屏障</span><b id="barrier-percent">100%</b></div><canvas id="status-rings" aria-label="短效状态"></canvas><div id="threat" hidden aria-label="增援方位预警"></div><p id="banner" hidden role="status"></p></div>
 <div id="coach" hidden><div id="coach-ring"></div><div id="coach-card"><p id="coach-text"></p><div class="coach-actions"><button id="coach-skip" type="button">跳过指引</button><button id="coach-next" class="primary" type="button">下一步</button></div></div></div>
 <section id="sheet" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title"><div class="panel"><p id="sheet-kicker" class="eyebrow"></p><h2 id="sheet-title"></h2><div id="sheet-body"></div></div></section>
 <div id="home-toast" hidden role="status" aria-live="polite"></div>

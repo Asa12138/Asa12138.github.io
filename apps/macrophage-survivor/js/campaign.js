@@ -254,6 +254,7 @@
       species.sort(function(a,b){return threat[D.species[b].danger]-threat[D.species[a].danger]||D.species[b].hp-D.species[a].hp;});
       var fresh=g.newStamps||[];
       row.report=Object.assign({},g.reportMeta,{atp:g.earnedAtp,specimen:species[0],
+        relics:(g.relics||[]).map(function(r){return {id:r.id,level:r.level};}),
         supers:Object.keys(D.supers).filter(function(k){return g.super[k];}),
         stamps:fresh.concat(g.stamps.filter(function(k){return fresh.indexOf(k)<0;}))});
     }
