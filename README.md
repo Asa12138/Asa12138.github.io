@@ -44,6 +44,8 @@ databases/CRISPRome/     # 原站文件整体迁移
 
 独立小应用放在 `apps/<name>/`，自行维护资源和独立 browser storage key，并在 Projects 页面加入入口。《巨噬幸存者：免疫防线》位于 `apps/macrophage-survivor/`，存档键前缀为 `macrophage-survivor.v1.`。
 
+[免疫防线 · 拟真人体](https://asa12138.github.io/apps/immune-frontier/) 位于 `apps/immune-frontier/`。更新时同步游戏仓库的 `app/` 网页版，浏览器存档键为 `immune-frontier.v1`。
+
 [血管打车](https://asa12138.github.io/apps/veinroutex/) 的固定入口在 `apps/veinroutex/index.html`。游戏脚本、样式与 Projects 预览图由 [VeinRouteX](https://github.com/Asa12138/VeinRouteX) 在推送到 `main` 后发布到同域的 `/VeinRouteX/`，无需手动复制。仅在本地预览时，需要将游戏仓库 `pnpm build:pages` 得到的 `dist/pages/` 映射到站点的 `/VeinRouteX/`。
 
 科研英语以 ZTools 的 `micro-tools` 为源码：先更新和验证 ZTools，再从同一源码生成同版本网页。构建说明见 [英语同步说明](apps/research-english/web/english/README.md)。本机输出到此仓库的 `apps/research-english/`；旧 `research-english-pages` 仅保留为历史副本。每次推送之前向用户展示目标仓库、分支和实际改动，获得本次确认后才执行 `git push`。
