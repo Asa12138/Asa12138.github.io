@@ -108,8 +108,8 @@
       color: '#90e0ef', terrain: 'trachea',
       baseCap: 4, maxCap: 8,
       cellName: '纤毛柱状上皮细胞',
-      buff: '正面：管壁纤毛带可将小型菌群向上推移并略微加速友军。',
-      debuff: '负面：通道较窄、上皮细胞紧密排列，一旦被连环感染爆裂会迅速涌出大量病原。',
+      buff: '正面：管壁纤毛带辅助友军向上机动，血管与气管表面之间分布缓冲上皮细胞阵。',
+      debuff: '负面：病原体可穿过纤毛带并感染血管与气管间的细胞缓冲带（模拟气管炎），须严防连环爆裂。',
       neighbors: ['lung', 'heart']
     },
     heart: {
@@ -218,25 +218,31 @@
     }
   };
 
-  // Difficulty Tiers (Item B & C: Low / Mid / High)
+  // Difficulty Tiers (Low / Mid / High / Extreme)
   var difficultyTiers = {
     low: {
-      id: 'low', label: '低难度', color: '#8ef0c9',
-      enemyMult: 1.12, bCells: 1, spreadRate: 1.1,
+      id: 'low', label: '低难度', color: '#8ef0c9', rank: 1,
+      enemyMult: 1.12, bCells: 1, bCellsFixed: true, spreadRate: 1.1,
       deployMode: 'auto_small', maxSquad: 3,
-      desc: '少量入侵菌群。出击时仅带周边少量巨噬/中性粒细胞，区域驻防 AI 通常可自行解决。'
+      desc: '少量入侵菌群。出击时仅带周边少量巨噬/中性粒细胞，区域驻防 AI 通常可自行解决（固定 1 个 B 细胞）。'
     },
     mid: {
-      id: 'mid', label: '中难度', color: '#ffd166',
-      enemyMult: 1.25, bCells: 2, spreadRate: 1.55,
+      id: 'mid', label: '中难度', color: '#ffd166', rank: 2,
+      enemyMult: 1.25, bCells: 2, bCellsFixed: true, spreadRate: 1.55,
       deployMode: 'auto_balanced', maxSquad: 5,
-      desc: '中等规模感染。自动调度少量辅助细胞（B/树突）与较多战斗细胞协同迎战。'
+      desc: '中等规模感染。自动调度少量辅助细胞（B/树突）与较多战斗细胞协同迎战（固定 2 个 B 细胞）。'
     },
     high: {
-      id: 'high', label: '高难度', color: '#ff6b8a',
-      enemyMult: 1.4, bCells: 3, spreadRate: 2.0,
+      id: 'high', label: '高难度', color: '#ff6b8a', rank: 3,
+      enemyMult: 1.4, bCells: 3, bCellsFixed: false, spreadRate: 2.0,
       deployMode: 'manual', maxSquad: 8,
-      desc: '高危大规模爆发！出击前开放手动调兵阵容搭配（更高人数上限），战后借调 AI 自动返回原部位。'
+      desc: '高危大规模爆发！出击前开放手动调兵阵容搭配（最多 8 人，基础 3 个 B 细胞，可升级上限）。'
+    },
+    extreme: {
+      id: 'extreme', label: '超高难度', color: '#ff3b6b', rank: 4,
+      enemyMult: 1.65, bCells: 4, bCellsFixed: false, spreadRate: 2.4,
+      deployMode: 'manual', maxSquad: 12,
+      desc: '区域健康度归零沦为感染区！开局约 1/3 细胞已被感染、多首领压境！开放 12 人调兵（基础 4 个 B 细胞，可升级上限），进驻免疫细胞全属性 +5%。'
     }
   };
 
@@ -313,7 +319,7 @@
       cost: 55, upgradeCost: 60,
       hp: 72, speed: 116, r: 13, damage: 10, range: 520, attackCd: 0.92,
       color: '#ffd670', visual: 'bcell', garrisonPower: 22,
-      desc: '淋巴结内接收抗原后分裂两次，连同母细胞最多形成 3 个浆细胞。每场按难度配置 1 / 2 / 3 个 B 细胞。'
+      desc: '淋巴结内接收抗原后分裂两次，连同母细胞最多形成 3 个浆细胞。低/中难度固定 1/2 个，高/超高难度基础可带 3/4 个（可升级上限）。'
     },
     nk: {
       id: 'nk', name: 'NK 细胞', tag: '战斗 · 快速二连射',
@@ -560,13 +566,13 @@
     {
       id: 'kidney_cancer', organ: 'kidney', eventType: 'cancer', difficulty: 'high',
       title: '肾脏异常增殖', kind: '癌细胞 · 接触转化',
-      desc: '血管两岸各有一处病灶。紫色癌细胞每 6 秒分裂，优先清除数字较大的母体。',
+      desc: '血管两岸各有一处病灶。紫色癌细胞每 4 秒分裂，接触正常细胞 2 秒即可转化，优先清除数字较大的母体。',
       severity: 3, xp: 185, waves: [], boss: null
     },
     {
       id: 'gut_parasite', organ: 'gut', eventType: 'parasite', difficulty: 'high',
-      title: '肠道巨型寄生虫', kind: '寄生虫 · 头部重击',
-      desc: '避开头部红圈，保护肠绒毛。嗜酸性粒细胞能绕过厚盾直击本体。',
+      title: '肠道巨型寄生虫', kind: '寄生虫 · 产卵孵化',
+      desc: '寄生虫仅瞄准健康细胞（范围攻击顺带波及友军），每毁 2 颗细胞产下一枚带自修减伤盾的虫卵！请用嗜酸性粒细胞破盾速清。',
       severity: 3, xp: 190, waves: [], boss: 'parasite'
     },
     {

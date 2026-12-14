@@ -8,39 +8,55 @@
 </head>
 <body>
   <div id="app" data-view="strategy">
-    <!-- Compact Top Bar (Strategy View) -->
+    <!-- Biometric Game Top Bar -->
     <header id="topbar">
       <div class="brand">
-        <span class="brand-dot"></span>
-        <h1>免疫防线 · 拟真人体</h1>
-        <small id="game-version">v0.1.3</small>
+        <span class="brand-emblem" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 6v6c0 5.2 3.4 9.7 8 11 4.6-1.3 8-5.8 8-11V6l-8-4z"/>
+            <circle cx="12" cy="11" r="3"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>免疫防线 · 拟真人体</h1>
+          <small id="game-version">v0.1.4</small>
+        </div>
       </div>
 
       <div class="mode-switch" role="tablist" aria-label="游戏模式">
-        <button id="btn-mode-story" class="seg-btn active" type="button" role="tab" aria-selected="true">剧情模式</button>
-        <button id="btn-mode-free" class="seg-btn" type="button" role="tab" aria-selected="false">自由模式</button>
+        <button id="btn-mode-story" class="seg-btn active" type="button" role="tab" aria-selected="true">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>剧情模式</span>
+        </button>
+        <button id="btn-mode-free" class="seg-btn" type="button" role="tab" aria-selected="false">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
+          <span>自由模式</span>
+        </button>
       </div>
 
       <div class="top-stats">
         <button id="btn-state-pill" class="stat-pill state-pill" type="button" title="点击查看或干预人体生理状态">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
           <span class="pill-label">体征</span>
           <strong id="stat-body-state">正常</strong>
         </button>
         <div class="stat-pill xp-pill" title="免疫经验点：用于招募、升阶与器官扩容">
-          <span class="pill-label">经验</span>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.5 8.5 22 9.5 17 14.5 18.2 21 12 17.8 5.8 21 7 14.5 2 9.5 8.5 8.5 12 2"/></svg>
           <strong id="stat-xp">65 XP</strong>
         </div>
         <div class="stat-pill" title="随行 + 驻防免疫细胞总兵力">
-          <span class="pill-label">总兵力</span>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><circle cx="16.5" cy="10" r="2.5"/><path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M14.5 19c0-2 1.6-3.6 3.5-3.6 1.5 0 2.5.8 3 2"/></svg>
+          <span class="pill-label">兵力</span>
           <strong id="stat-troops">2</strong>
         </div>
         <div id="clock-pill" class="stat-pill" hidden>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
           <strong id="stat-clock">D1 08:00</strong>
         </div>
       </div>
     </header>
 
-    <!-- Enlarged Landscape Sandbox (~84% width) + Slim Right Action Rail (Image 3 layout!) -->
+    <!-- Main Landscape Body Observatory + Sleek Icon Command Dock -->
     <main id="strategy-view">
       <section class="body-stage">
         <div class="body-canvas-wrap">
@@ -48,24 +64,45 @@
 
           <!-- Floating Top-Left Breadcrumb & Zoom Return -->
           <div class="sandbox-overlay-top">
-            <button id="btn-zoom-back" class="zoom-back-btn" type="button" hidden>← 返回全身</button>
+            <button id="btn-zoom-back" class="zoom-back-btn" type="button" hidden>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+              <span>返回全身</span>
+            </button>
             <span id="stage-mode-badge" class="badge">常规剧情 · 全身沙盘</span>
             <span id="stage-hint" class="sandbox-tip">点击人体区块放大器官 · 再次点击观战或进入</span>
           </div>
 
-          <!-- Compact Bottom Quick-Action Strip pinned over Sandbox -->
+          <!-- Tactical Deployment Console pinned over Sandbox -->
           <div class="sandbox-quickbar">
-            <div class="quick-organ-info">
-              <div class="quick-title-row">
-                <strong id="quick-organ-name">皮肤表皮与真皮层</strong>
-                <span id="quick-diff-badge" class="diff-badge mid">中难度</span>
-                <span id="quick-hp-chip" class="mini-stat">健康 92% · 细胞 100%</span>
+            <div class="quick-left">
+              <button id="btn-quick-commander" class="quick-avatar-btn" type="button" title="点击切换指挥官职业">
+                <canvas id="quick-cmd-canvas" width="42" height="42"></canvas>
+              </button>
+              <div class="quick-organ-info">
+                <div class="quick-title-row">
+                  <strong id="quick-organ-name">皮肤表皮与真皮层</strong>
+                  <span id="quick-diff-badge" class="diff-badge mid">中难度</span>
+                  <span id="quick-hp-chip" class="mini-stat" hidden>健康 92%</span>
+                </div>
+                <div class="quick-meters">
+                  <span class="mini-meter">
+                    <span id="quick-hp-label">健康</span>
+                    <span class="mini-track"><span id="quick-hp-fill" class="mini-fill"></span></span>
+                    <b id="quick-hp-val">92%</b>
+                  </span>
+                  <span class="mini-meter">
+                    <span>细胞</span>
+                    <span class="mini-track"><span id="quick-tissue-fill" class="mini-fill tissue"></span></span>
+                    <b id="quick-tissue-val">100%</b>
+                  </span>
+                </div>
+                <div id="quick-mission-line" class="quick-sub">1-1 · 皮肤破口与窄缝跨壁 · +85 XP</div>
               </div>
-              <div id="quick-mission-line" class="quick-sub">1-1 · 皮肤破口与窄缝跨壁 · +85 XP</div>
             </div>
             <div class="quick-actions">
-              <button id="btn-spectate-or-roam" class="ghost-btn compact-btn" type="button">观战 / 溜达</button>
+              <button id="btn-spectate-or-roam" class="ghost-btn compact-btn" type="button">观战防线</button>
               <button id="btn-launch" class="primary-btn compact-btn" type="button">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                 <span id="launch-main-text">从血管出击</span>
               </button>
             </div>
@@ -73,29 +110,42 @@
         </div>
 
         <div class="body-log-bar">
-          <span class="log-tag">态势</span>
+          <span class="log-tag"><span class="log-dot"></span>态势</span>
           <div id="body-log-text" class="log-text">点击人体【胸部 / 腹部 / 体表与四肢】放大查看详细器官，再点器官即可观战 AI 防线或进入溜达！</div>
         </div>
       </section>
 
-      <!-- Slim Right Rail (Image 3: 4 compact buttons + 3 small round buttons at bottom) -->
+      <!-- Sleek Right Game Command Dock -->
       <nav class="action-rail" aria-label="快捷功能栏">
         <div class="rail-top">
           <button id="rail-ops" class="rail-btn" type="button" data-drawer="ops">
-            <b>病案与态势</b>
+            <span class="rail-icon-ring" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l5-5"/></svg>
+            </span>
+            <b>病案态势</b>
             <small id="rail-ops-sub">常规 0/6</small>
+            <span id="rail-ops-badge" class="rail-badge" hidden>0</span>
           </button>
           <button id="rail-roster" class="rail-btn" type="button" data-drawer="roster">
-            <b>招募与调兵</b>
+            <span class="rail-icon-ring" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M5 6c4 0 10 4 14 4M5 18c4 0 10-4 14-4M5 12h14"/></svg>
+            </span>
+            <b>招募调兵</b>
             <small id="rail-roster-sub">兵团 / 扩容</small>
           </button>
           <button id="rail-commander" class="rail-btn" type="button" data-drawer="commander">
-            <b>指挥官职业</b>
+            <span class="rail-icon-ring" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+            </span>
+            <b>指挥官</b>
             <small id="rail-cmd-sub">巨噬细胞</small>
           </button>
           <button id="rail-status" class="rail-btn" type="button" data-drawer="status">
-            <b>人体与地形</b>
-            <small id="rail-state-sub">正负面详情</small>
+            <span class="rail-icon-ring" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+            </span>
+            <b>体征地形</b>
+            <small id="rail-state-sub">正常 · 皮肤</small>
           </button>
         </div>
 
@@ -106,7 +156,7 @@
         </div>
       </nav>
 
-      <!-- Floating Slide-Over Drawer (opens only when a rail button is clicked!) -->
+      <!-- Floating Slide-Over Game Drawer -->
       <aside id="side-drawer" class="side-drawer" hidden>
         <div class="drawer-head">
           <h2 id="drawer-title">病案与态势</h2>
@@ -125,17 +175,16 @@
           </div>
 
           <div id="free-events-box" class="mini-section" hidden>
-            <div class="section-title">当前突发事件（低/中/高三档难度）</div>
+            <div class="section-title">当前突发事件（低/中/高/超高四档）</div>
             <div id="free-events-list" class="events-list"></div>
-            <div class="section-title">主动开启高难度事件</div>
+            <div class="section-title">主动开启高危特殊事件</div>
             <div id="special-events" class="events-list"></div>
           </div>
         </div>
 
         <!-- Drawer Pane 2: Recruitment, Upgrades, Garrison & Organ Capacity Expansion -->
         <div id="pane-roster" class="drawer-pane">
-          <div class="section-title">骨髓兵工厂 · 自选招募 AI 免疫细胞</div>
-          <p class="pane-tip">仅<strong>巨噬/树突</strong>可捕获抗原。靠近绿色「淋」入口，前往淋巴结激活 <strong>B 细胞</strong>。</p>
+          <div class="section-title">骨髓兵工厂 · 招募 AI 免疫细胞</div>
           <div class="deploy-target-row">
             <label for="recruit-dest">部署至：</label>
             <select id="recruit-dest">
@@ -154,17 +203,17 @@
           </div>
           <div id="recruit-grid" class="recruit-grid"></div>
 
-          <div class="section-title" style="margin-top:8px">部位容量扩容（容纳更多驻防 AI）</div>
+          <div class="section-title" style="margin-top:6px">部位扩容与 B 细胞上限</div>
           <div id="cap-upgrade-row" class="cap-row"></div>
+          <div id="bcell-upgrade-row" class="cap-row"></div>
 
-          <div class="section-title" style="margin-top:8px">现役随行小队 & 各部位驻防调配</div>
+          <div class="section-title" style="margin-top:6px">现役随行 & 各部位驻防</div>
           <div id="owned-list" class="owned-list"></div>
         </div>
 
-        <!-- Drawer Pane 3: 5 Playable Commanders (including Eosinophil!) -->
+        <!-- Drawer Pane 3: 5 Playable Commanders -->
         <div id="pane-commander" class="drawer-pane">
           <div class="section-title">选择直控指挥官（5 大免疫职业）</div>
-          <p class="pane-tip">直控单位战力高于单个 AI 队友。各职业拥有独立攻击角度、储存酶、双技能或破盾爆破机制。</p>
           <div id="commander-list" class="commander-list"></div>
         </div>
 
@@ -176,30 +225,30 @@
                 <small id="organ-role">外伤前线</small>
                 <h3 id="organ-name">皮肤表皮与真皮层</h3>
               </div>
-              <strong id="organ-hp" style="color:var(--mint)">92%</strong>
+              <strong id="organ-hp" style="color:var(--mint);font-size:16px">92%</strong>
             </div>
             <div class="env-effects">
-              <div class="env-box good"><b>环境正面</b><p id="organ-buff"></p></div>
-              <div class="env-box bad"><b>环境负面</b><p id="organ-debuff"></p></div>
+              <div class="env-box good"><b>环境增益</b><p id="organ-buff"></p></div>
+              <div class="env-box bad"><b>环境威胁</b><p id="organ-debuff"></p></div>
             </div>
           </div>
 
           <div class="organ-card">
-            <div class="section-title">当前人体生理状态</div>
-            <h3 id="body-state-name" style="margin:4px 0">体征平稳</h3>
+            <div class="section-title">人体生理状态与药物干预</div>
+            <h3 id="body-state-name" style="margin:6px 0 4px">体征平稳</h3>
             <p id="body-state-desc" class="pane-tip"></p>
             <div class="state-actions">
-              <button class="mini-btn" type="button" data-use-state="antibiotic">服用抗生素 (30 XP)</button>
-              <button class="mini-btn" type="button" data-use-state="adrenaline">肾上腺素刺激 (25 XP)</button>
-              <button class="mini-btn" type="button" data-use-state="normal">休整恢复平稳 (15 XP)</button>
+              <button class="mini-btn" type="button" data-use-state="antibiotic">抗生素 · 30 XP</button>
+              <button class="mini-btn" type="button" data-use-state="adrenaline">肾上腺素 · 25 XP</button>
+              <button class="mini-btn" type="button" data-use-state="normal">休整平稳 · 15 XP</button>
             </div>
           </div>
 
           <div class="organ-card">
-            <div class="section-title">选中区域任务简报</div>
-            <h3 id="mission-title" style="margin:4px 0"></h3>
+            <div class="section-title">当前区域作战简报</div>
+            <h3 id="mission-title" style="margin:6px 0 4px"></h3>
             <p id="mission-brief" class="pane-tip"></p>
-            <div id="mission-meta-detail" class="mission-meta" style="margin-top:8px"></div>
+            <div id="mission-meta-detail" class="mission-meta" style="margin-top:8px;font-size:11px;color:var(--mint)"></div>
           </div>
         </div>
       </aside>
@@ -209,50 +258,74 @@
     <section id="battle-view" hidden>
       <canvas id="battle-canvas"></canvas>
 
-      <!-- Top Battle HUD -->
+      <!-- Top Game HUD -->
       <div class="battle-hud-top">
         <div class="hud-cluster">
           <div id="hp-panel" class="hp-panel">
-            <div class="hp-label-row">
-              <span id="hud-commander-name">巨噬指挥官</span>
-              <strong id="hud-hp-text">170 / 170</strong>
+            <div class="hud-avatar-ring">
+              <canvas id="hud-cmd-canvas" width="36" height="36"></canvas>
             </div>
-            <div class="hp-track"><div id="hud-hp-fill" class="hp-fill"></div></div>
-            <div id="hud-extra-stat" class="extra-stat" hidden></div>
+            <div class="hp-info-col">
+              <div class="hp-label-row">
+                <span id="hud-commander-name">巨噬指挥官</span>
+                <strong id="hud-hp-text">170 / 170</strong>
+              </div>
+              <div class="hp-track"><div id="hud-hp-fill" class="hp-fill"></div></div>
+              <div id="hud-enzyme-pips" class="enzyme-pips" hidden></div>
+              <div id="hud-extra-stat" class="extra-stat" hidden></div>
+            </div>
           </div>
           <div class="hud-chip">
-            <small>当前环境</small>
-            <strong id="hud-env">薄壁血管 · 沿途窄缝</strong>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7l5.7 5.7a8 8 0 1 1-11.4 0L12 2.7z"/></svg>
+            <div>
+              <small>环境</small>
+              <strong id="hud-env">薄壁血管</strong>
+            </div>
           </div>
-          <div class="hud-chip">
-            <small>抗原 / 浆细胞</small>
-            <strong id="hud-antigen">待捕获 · 浆细胞 0</strong>
+          <div class="hud-chip gold">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-9M12 12L5 5M12 12l7-7"/></svg>
+            <div>
+              <small>抗原 / 浆细胞</small>
+              <strong id="hud-antigen">待捕获 · 0</strong>
+            </div>
           </div>
-          <div class="hud-chip">
-            <small>障碍组织细胞</small>
-            <strong id="hud-host">完好 24 / 24</strong>
+          <div class="hud-chip violet">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="12" rx="9" ry="6"/><circle cx="10" cy="12" r="2.2"/></svg>
+            <div>
+              <small>活体细胞</small>
+              <strong id="hud-host">完好 24/24</strong>
+            </div>
           </div>
         </div>
 
         <div class="hud-cluster right">
-          <div class="hud-chip">
-            <small>敌方</small>
-            <strong id="hud-enemies">0 / 0</strong>
+          <div class="hud-chip enemy">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/></svg>
+            <div>
+              <small>病原</small>
+              <strong id="hud-enemies">0 / 0</strong>
+            </div>
           </div>
           <div class="hud-chip">
-            <small>AI 队友</small>
-            <strong id="hud-allies">0 / 0</strong>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-4z"/></svg>
+            <div>
+              <small>友军</small>
+              <strong id="hud-allies">0 / 0</strong>
+            </div>
           </div>
           <div class="hud-chip">
-            <small>用时</small>
-            <strong id="hud-time">00:00</strong>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <div>
+              <small>用时</small>
+              <strong id="hud-time">00:00</strong>
+            </div>
           </div>
           <button id="btn-pause" class="hud-btn" type="button">暂停</button>
-          <button id="btn-retreat" class="hud-btn danger" type="button">返回沙盘</button>
+          <button id="btn-retreat" class="hud-btn danger" type="button">撤回</button>
         </div>
       </div>
 
-      <!-- Wound Repair Progress Bar (25/50/75% Tiered Attenuation!) -->
+      <!-- Wound Repair Progress Bar -->
       <div id="wound-bar" class="wound-bar" hidden>
         <div class="wound-bar-head">
           <strong id="wound-bar-label">表皮外伤出血中</strong>
@@ -272,18 +345,18 @@
 
       <!-- Live Human Body Alerts (Free Mode) -->
       <div id="live-alert-bar" class="live-alert-bar" hidden>
-        <span class="alert-bar-title">全身实时战况</span>
+        <span class="alert-bar-title">⚡ 全身实时战况</span>
         <div id="live-alert-chips" class="live-alert-chips"></div>
       </div>
 
-      <!-- Spectator Mode Bar (Image 3: 观察防线 AI 交战 -> 点击加入战斗!) -->
+      <!-- Spectator Mode Bar -->
       <div id="spectator-bar" class="spectator-bar" hidden>
         <div>
           <span class="badge">观战模式</span>
           <strong id="spectator-title">正在观察器官 AI 防线实时运作</strong>
         </div>
         <div class="spectator-actions">
-          <button id="btn-spectator-join" class="primary-btn compact-btn" type="button">进入地图 · 亲自接管作战</button>
+          <button id="btn-spectator-join" class="primary-btn compact-btn" type="button">进入地图 · 亲自接管</button>
           <button id="btn-spectator-back" class="ghost-btn compact-btn" type="button">返回沙盘</button>
         </div>
       </div>
@@ -300,7 +373,7 @@
       <!-- Dynamic Event Banner -->
       <div id="battle-banner" class="battle-banner" hidden></div>
 
-      <!-- Bottom-Right Tactical Orders & Active Skills -->
+      <!-- Bottom-Right Tactical Orders & Tactile Skill Deck -->
       <div id="battle-controls-right" class="battle-controls-right">
         <div class="order-group" role="group" aria-label="AI 队友指令">
           <button id="order-engage" class="order-btn active" type="button" data-order="engage">1 自由索敌</button>
@@ -309,16 +382,22 @@
         </div>
         <div class="skill-group">
           <button id="btn-skill2" class="skill-btn second" type="button" hidden>
-            <b id="btn-skill2-name">护卫/召援</b>
+            <span id="btn-skill2-mask" class="skill-cd-mask"></span>
+            <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2.2 2.2M16.8 16.8L19 19M19 5l-2.2 2.2M7.2 16.8L5 19"/></svg>
+            <b id="btn-skill2-name">护卫召援</b>
             <small id="btn-skill2-cd">Q</small>
           </button>
-          <button id="btn-dash" class="skill-btn" type="button">
-            <b id="btn-dash-name">伪足猛扑</b>
-            <small id="btn-dash-cd">空格 / J</small>
-          </button>
           <button id="btn-flare" class="skill-btn flare" type="button">
+            <span id="btn-flare-mask" class="skill-cd-mask"></span>
+            <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2a10 10 0 0 1 10 10M12 6a6 6 0 0 1 6 6M12 22a10 10 0 0 1-10-10M12 18a6 6 0 0 1-6-6"/></svg>
             <b>趋化信号</b>
             <small id="btn-flare-cd">E / K</small>
+          </button>
+          <button id="btn-dash" class="skill-btn" type="button">
+            <span id="btn-dash-mask" class="skill-cd-mask"></span>
+            <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <b id="btn-dash-name">伪足猛扑</b>
+            <small id="btn-dash-cd">空格 / J</small>
           </button>
         </div>
       </div>
@@ -332,8 +411,8 @@
       <div id="boost-modal" class="modal-backdrop" hidden>
         <div class="modal-card boost-card">
           <small class="modal-kicker">STORY TACTICAL BOOST</small>
-          <h2>剧情战术加成 · 三选一</h2>
-          <p class="result-desc">免疫应答升级！选择一项本关持续生效的强化：</p>
+          <h2>免疫应答进化 · 三选一</h2>
+          <p class="result-desc">选择一项本场持续生效的战术强化：</p>
           <div id="boost-grid" class="boost-grid"></div>
           <div class="modal-actions" style="margin-top:12px">
             <button id="btn-boost-exit" class="ghost-btn" type="button">暂撤返回人体沙盘</button>
@@ -346,7 +425,7 @@
         <div class="modal-card compact">
           <small class="modal-kicker">PAUSED</small>
           <h2>战斗已暂停</h2>
-          <p id="pause-tip">WASD/拖动移动 · 空格/J 大招或职业技 · Q 树突二技能 · E/K 趋化信号 · 1/2/3 AI 指令。场景障碍细胞被感染爆裂后会消失！</p>
+          <p id="pause-tip">WASD / 拖动摇杆移动 · 空格 / J 职业大招 · Q 树突二技能 · E / K 趋化信号 · 1/2/3 AI 指令。</p>
           <div class="modal-actions">
             <button id="btn-resume" class="primary-btn" type="button">继续作战</button>
             <button id="btn-pause-exit" class="ghost-btn" type="button">返回人体沙盘</button>
@@ -355,12 +434,12 @@
       </div>
     </section>
 
-    <!-- High-Difficulty Manual Troop Dispatch Modal (Item C!) -->
+    <!-- High / Extreme Difficulty Manual Troop Dispatch Modal -->
     <div id="dispatch-modal" class="modal-backdrop" hidden>
       <div class="modal-card dispatch-card">
-        <small class="modal-kicker">HIGH-THREAT DEPLOYMENT</small>
+        <small class="modal-kicker">TACTICAL DEPLOYMENT</small>
         <h2 id="dispatch-title">高难度手动调兵阵容</h2>
-        <p class="result-desc">高难度战事开放跨部位手动调兵（默认已为您勾选推荐阵容，上限 <strong id="dispatch-cap">8</strong> 人）。<strong>战后借调的 AI 免疫细胞将自动返回原器官！</strong></p>
+        <p class="result-desc">开放跨部位手动调兵（上限 <strong id="dispatch-cap">8</strong> 人，B 细胞上限 <strong id="dispatch-bcap">3</strong> 个）。<strong>战后借调 AI 自动返回原器官！</strong></p>
         <div id="dispatch-list" class="dispatch-list"></div>
         <div class="dispatch-footer">
           <span id="dispatch-count">已选 0 / 8 名免疫细胞</span>
@@ -376,17 +455,17 @@
     <div id="help-modal" class="modal-backdrop" hidden>
       <div class="modal-card boost-card">
         <small class="modal-kicker">IMMUNE FRONTIER GUIDE</small>
-        <h2>拟真人体 <span id="help-version"></span> 核心机制速览</h2>
+        <h2>拟真人体 <span id="help-version"></span> 战术图鉴</h2>
         <div class="help-grid">
-          <div class="help-item"><b>1. 全细胞可破坏障碍</b><p>感染后每 2 秒增加 1 个，满 6 个后再等 2 秒爆裂。提前击破会让释放的敌人僵直，1–4 个时持续 4 秒，5–6 个时持续 1.5 秒。雷达闪圈提示位置。</p></div>
-          <div class="help-item"><b>2. 薄壁血管周期窄缝</b><p>免疫细胞沿薄壁血管抵达沿途窄缝时，会横向压缩身躯挤入组织；自由模式可沿血管两端传送口穿梭各器官。</p></div>
-          <div class="help-item"><b>3. 抗原呈递与超远程抗体</b><p>巨噬和树突细胞携抗原走到绿色「淋」入口，自动沿淋巴管加速 50%。呈递后约 12 秒开始分裂，每个 B 细胞最多产生 3 个浆细胞（含母体）。</p></div>
-          <div class="help-item"><b>4. 潜伏与抗体</b><p>潜伏目标只受范围攻击波及。抗体优先覆盖普通目标，命中后 1.5 秒生效。对感染细胞需 3 秒，随后揭露并造成伤害。</p></div>
-          <div class="help-item"><b>5. 特殊事件</b><p>自由模式打开「病案与态势」可主动开启事件。癌细胞内的数字表示剩余分裂次数。避开寄生虫头部红圈，嗜酸性粒细胞优先攻击生命与护盾之和最高的目标。</p></div>
-          <div class="help-item"><b>6. 分区放大与观战/溜达</b><p>点击人体【胸部/腹部/体表四肢】放大查看详细器官，再点器官进入观战或无战事自由溜达；高难度战事开放手动跨区调兵！</p></div>
+          <div class="help-item"><span class="help-num">1</span><div><b>活体障碍与气管缓冲带</b><p>感染细胞每 2 秒 +1，满 6 个等 2 秒爆裂；提前击破使释放体僵直（1–4 个 4s，5–6 个 1.5s）。气管在血管与纤毛间设有可感染细胞缓冲带；靠近窄缝的病原可入血管转移。</p></div></div>
+          <div class="help-item"><span class="help-num">2</span><div><b>健康度与感染区危机</b><p>感染度 50/70/90/100% 按 0.5/1/2/2.5 点/秒掉血。归零沦为【感染区】（超高难度、12 人调兵、基础 4 B 细胞、全免疫 +5%、周边 +0.5 档）；紧急血条归零恶化为【严重感染区】（周边 +1 档，须先清空周边病原）。</p></div></div>
+          <div class="help-item"><span class="help-num">3</span><div><b>淋巴呈递与 B 细胞上限</b><p>巨噬/树突携抗原近绿色「淋」入口，沿淋巴管 +50% 速呈递，约 12 秒分裂（每只最多 3 个浆细胞）。低/中难度固定 1/2 个，高/超高难度基础 3/4 个且可升级上限。</p></div></div>
+          <div class="help-item"><span class="help-num">4</span><div><b>潜伏与慢速拦截抗体</b><p>潜伏体仅受范围伤害。抗体飞行变慢：遇未标记目标被拦截，遇已标记目标直接穿透；普通病原 1 秒生效，感染细胞 2 秒揭露并受伤。</p></div></div>
+          <div class="help-item"><span class="help-num">5</span><div><b>癌细胞与产卵寄生虫</b><p>癌细胞每 4 秒分裂、接触 2 秒转化。寄生虫仅瞄健康细胞（AoE 顺带伤友军），每毁 2 颗产 90% 减伤自修盾卵，15 秒孵 70% 幼体（5 击毁细胞，8 秒按残血盾比成年）。</p></div></div>
+          <div class="help-item"><span class="help-num">6</span><div><b>分区放大与观战接管</b><p>点人体【胸部/腹部/体表四肢】放大器官，再点观战或和平溜达；高/超高难度开放跨区手动调兵！</p></div></div>
         </div>
         <div class="modal-actions" style="margin-top:12px">
-          <button id="btn-help-close" class="primary-btn" type="button">知道了</button>
+          <button id="btn-help-close" class="primary-btn" type="button">开始防卫</button>
         </div>
       </div>
     </div>
@@ -394,6 +473,9 @@
     <!-- Battle Result Modal -->
     <div id="result-modal" class="modal-backdrop" hidden>
       <div class="modal-card">
+        <div id="result-crest" class="result-crest" aria-hidden="true">
+          <svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 6v6c0 5.2 3.4 9.7 8 11 4.6-1.3 8-5.8 8-11V6l-8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+        </div>
         <small id="result-kicker" class="modal-kicker">MISSION COMPLETE</small>
         <h2 id="result-title">组织防线已稳固</h2>
         <p id="result-desc" class="result-desc"></p>

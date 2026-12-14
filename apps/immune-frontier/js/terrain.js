@@ -113,8 +113,16 @@
     var woundZone = null;
     var spawnPoint = { x: 165, y: 1135 };
     var tissueEntry = { x: 760, y: 950 };
-    var enemyBounds = { x0: 260, y0: 185, x1: WORLD_W - 160, y1: WORLD_H - 110 };
     var isFullVessel = type === 'vessel';
+    var hasLowerBank = !isFullVessel && type !== 'trachea';
+    var mapH = (isFullVessel || hasLowerBank) ? WORLD_H : (VESSEL_Y + 68 + 15 + 48);
+    var gridH = Math.ceil(mapH / GRID_SIZE);
+    var enemyBounds = {
+      x0: 260,
+      y0: 185,
+      x1: WORLD_W - 160,
+      y1: hasLowerBank ? WORLD_H - 110 : VESSEL_Y - 125
+    };
 
     var cellPalettes = {
       skin: { fill: '#b86c64', rim: '#f7c1b2', nuc: '#5d2b3b', name: '真皮细胞' },
@@ -180,7 +188,8 @@
         { x1: 20, y1: vesselY, x2: WORLD_W - 20, y2: vesselY, hw: vesselHW, speed: type === 'heart' ? 115 : 82 }
       ];
 
-      [-1, 1].forEach(function (side) {
+      var gapSides = hasLowerBank ? [-1, 1] : [-1];
+      gapSides.forEach(function (side) {
         for (var x = side < 0 ? 430 : 300; x < WORLD_W - 100; x += 430) {
           gaps.push({
             x: x, y: vesselY + side * (vesselHW + wallThick * 0.5),
@@ -273,13 +282,22 @@
           }
         }
       } else if (type === 'trachea') {
-        // Image 3 气管观察: Ciliated epithelial columns flanking wide central airway with upward ciliary push
-        for (var tx = 270; tx <= WORLD_W - 260; tx += 275) {
-          hostCells.push(makeCellObstacle('hc_' + (cid++), tx, 210, 56, 30, 0, type, pal));
-          hostCells.push(makeCellObstacle('hc_' + (cid++), tx + 115, 535, 44, 32, 0.12, type, pal));
-          hostCells.push(makeCellObstacle('hc_' + (cid++), tx, 840, 56, 30, 0, type, pal));
+        // 1.3 A: Remove lower map half; cilia airway surface at top + dense infectable cell buffer band between trachea surface and blood vessel!
+        zones = [{ kind: 'cilia', x: WORLD_W * 0.5, y: 150, w: WORLD_W - 160, h: 96 }];
+        // Row 1: Tracheal ciliated surface epithelium (just below cilia)
+        for (var tx = 215; tx <= WORLD_W - 210; tx += 250) {
+          hostCells.push(makeCellObstacle('hc_' + (cid++), tx, 270, 52, 26, 0, type, pal));
         }
-        zones = [{ kind: 'cilia', x: WORLD_W * 0.5, y: 145, w: WORLD_W - 180, h: 90 }];
+        // Rows 2-4: Submucosal cell buffer band between tracheal surface and vessel (all infectable, simulating tracheitis)
+        var bufRows = [470, 685, 900];
+        bufRows.forEach(function (by, rIdx) {
+          var startX = rIdx % 2 === 0 ? 270 : 185;
+          for (var bx = startX; bx <= WORLD_W - 180; bx += 235) {
+            var jx = (hash(rIdx * 41 + bx) - 0.5) * 28;
+            var jy = (hash(rIdx * 19 + bx) - 0.5) * 22;
+            hostCells.push(makeCellObstacle('hc_' + (cid++), bx + jx, by + jy, 48, 25, (hash(cid * 17) - 0.5) * 0.16, type, pal));
+          }
+        });
       } else if (type === 'stomach') {
         // Image 1 upper-middle-left: Top gastric acid zone + dense mucosal cell wall rows!
         zones = [{ kind: 'acid', x: WORLD_W * 0.5, y: 215, w: WORLD_W - 140, h: 260 }];
@@ -312,7 +330,7 @@
       }
     }
 
-    if (!isFullVessel) {
+    if (hasLowerBank) {
       // Preserve an open approach to each slit and a second, deeper tissue bank.
       for (var row = 0; row < 3; row++) {
         for (var col = 0; col < 12; col++) {
@@ -367,7 +385,7 @@
     }
 
     function isClearTissuePoint(x, y, radius) {
-      if (x < radius + 24 || x > WORLD_W - radius - 24 || y < radius + 90 || y > WORLD_H - radius - 24) return false;
+      if (x < radius + 24 || x > WORLD_W - radius - 24 || y < radius + 90 || y > mapH - radius - 24) return false;
       if (!isFullVessel && pointInVessel(x, y)) return false;
       if (isFullVessel && !pointInVessel(x, y)) return false;
       var solids = activeSolids();
@@ -418,15 +436,15 @@
     }
 
     // Dynamic walkability grid — rebuilt whenever an infected tissue-cell obstacle bursts and disappears!
-    var blockedFriendly = new Uint8Array(GRID_W * GRID_H);
-    var blockedEnemy = new Uint8Array(GRID_W * GRID_H);
+    var blockedFriendly = new Uint8Array(GRID_W * gridH);
+    var blockedEnemy = new Uint8Array(GRID_W * gridH);
     var gridVersion = 0, gridDirty = false;
 
     function rebuildWalkGrid() {
       blockedFriendly.fill(0);
       blockedEnemy.fill(0);
       var solids = activeSolids();
-      for (var gy = 0; gy < GRID_H; gy++) {
+      for (var gy = 0; gy < gridH; gy++) {
         for (var gx = 0; gx < GRID_W; gx++) {
           var wx = (gx + 0.5) * GRID_SIZE;
           var wy = (gy + 0.5) * GRID_SIZE;
@@ -465,8 +483,8 @@
     // Living tissue cell obstacles are drawn dynamically so they glow when infected and VANISH when ruptured!
     var baked = document.createElement('canvas');
     baked.width = WORLD_W;
-    baked.height = WORLD_H;
-    bakeStaticBase(baked.getContext('2d'), type, vessels, walls, zones);
+    baked.height = mapH;
+    bakeStaticBase(baked.getContext('2d'), type, vessels, walls, zones, mapH, hasLowerBank);
 
     // Animated red blood cells streaming along vessels
     var rbcs = [];
@@ -592,7 +610,7 @@
     function resolveCollision(entity, isFriendly) {
       var pad = entity.r + 16;
       entity.x = clamp(entity.x, pad, WORLD_W - pad);
-      entity.y = clamp(entity.y, isFullVessel ? pad : Math.max(pad, 78), WORLD_H - pad);
+      entity.y = clamp(entity.y, isFullVessel ? pad : Math.max(pad, 78), mapH - pad);
 
       // Detect narrow endothelial slit passage (require lateral alignment inside slit opening!)
       var nearGap = null;
@@ -655,17 +673,17 @@
     function computeFlowField(targetX, targetY, isFriendly) {
       if (gridDirty) rebuildWalkGrid();
       var blocked = isFriendly ? blockedFriendly : blockedEnemy;
-      var distGrid = new Int16Array(GRID_W * GRID_H);
+      var distGrid = new Int16Array(GRID_W * gridH);
       distGrid.fill(-1);
       var tx = clamp(Math.floor(targetX / GRID_SIZE), 0, GRID_W - 1);
-      var ty = clamp(Math.floor(targetY / GRID_SIZE), 0, GRID_H - 1);
+      var ty = clamp(Math.floor(targetY / GRID_SIZE), 0, gridH - 1);
       var startIdx = ty * GRID_W + tx;
       if (blocked[startIdx]) {
         var found = -1, bestR = 99, bestX = tx, bestY = ty;
         for (var ry = -2; ry <= 2; ry++) {
           for (var rx = -2; rx <= 2; rx++) {
             var nx = tx + rx, ny = ty + ry;
-            if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) continue;
+            if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= gridH) continue;
             var ni = ny * GRID_W + nx;
             var r2 = rx * rx + ry * ry;
             if (!blocked[ni] && r2 < bestR) { bestR = r2; found = ni; bestX = nx; bestY = ny; }
@@ -673,8 +691,8 @@
         }
         if (found >= 0) { startIdx = found; tx = bestX; ty = bestY; }
       }
-      var qx = new Int16Array(GRID_W * GRID_H);
-      var qy = new Int16Array(GRID_W * GRID_H);
+      var qx = new Int16Array(GRID_W * gridH);
+      var qy = new Int16Array(GRID_W * gridH);
       var head = 0, tail = 0;
       distGrid[startIdx] = 0;
       qx[tail] = tx; qy[tail] = ty; tail++;
@@ -684,7 +702,7 @@
         var cd = distGrid[cy * GRID_W + cx];
         for (var d = 0; d < 4; d++) {
           var nx = cx + dirs[d][0], ny = cy + dirs[d][1];
-          if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) continue;
+          if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= gridH) continue;
           var ni = ny * GRID_W + nx;
           if (distGrid[ni] !== -1 || blocked[ni]) continue;
           distGrid[ni] = cd + 1;
@@ -696,7 +714,7 @@
 
     function sampleFlow(distGrid, x, y, fallbackX, fallbackY) {
       var gx = clamp(Math.floor(x / GRID_SIZE), 0, GRID_W - 1);
-      var gy = clamp(Math.floor(y / GRID_SIZE), 0, GRID_H - 1);
+      var gy = clamp(Math.floor(y / GRID_SIZE), 0, gridH - 1);
       var curD = distGrid[gy * GRID_W + gx];
       if (curD === 0) {
         var fx = fallbackX - x, fy = fallbackY - y, fl = Math.hypot(fx, fy) || 1;
@@ -709,7 +727,7 @@
         for (var ox = -scan; ox <= scan; ox++) {
           if (!ox && !oy) continue;
           var nx = gx + ox, ny = gy + oy;
-          if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) continue;
+          if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= gridH) continue;
           var d = distGrid[ny * GRID_W + nx];
           if (d < 0) continue;
           if (curD > 0 && ox !== 0 && oy !== 0) {
@@ -747,9 +765,9 @@
       var woundOpen = woundRepairPct < 100;
       var showPortals = !!opts.showPortals;
       var sx = clamp(Math.floor(camX), 0, WORLD_W - 1);
-      var sy = clamp(Math.floor(camY), 0, WORLD_H - 1);
+      var sy = clamp(Math.floor(camY), 0, mapH - 1);
       var sw = Math.min(Math.ceil(viewW) + 2, WORLD_W - sx);
-      var sh = Math.min(Math.ceil(viewH) + 2, WORLD_H - sy);
+      var sh = Math.min(Math.ceil(viewH) + 2, mapH - sy);
       if (sw > 0 && sh > 0) ctx.drawImage(baked, sx, sy, sw, sh, sx, sy, sw, sh);
 
       ctx.save();
@@ -888,7 +906,9 @@
       type: type,
       eventType: eventType,
       width: WORLD_W,
-      height: WORLD_H,
+      height: mapH,
+      hasLowerBank: hasLowerBank,
+      vesselY: VESSEL_Y,
       vessels: vessels,
       walls: walls,
       get obstacles() { return hostCells.filter(function (c) { return c.state !== 'ruptured'; }); },
@@ -988,10 +1008,22 @@
     c.stroke();
     c.setLineDash([]);
 
-    // Nucleus
+    // Nucleus + wet microscopic specular sheen & cytoplasm organelles
     c.fillStyle = infected ? '#ffe09b' : latent ? 'rgba(130, 62, 138, 0.72)' : 'rgba(65, 22, 46, 0.58)';
     c.beginPath();
     c.ellipse(-cell.rx * 0.14, 0, Math.min(14, cell.rx * 0.26), Math.min(9, cell.ry * 0.34), 0, 0, TAU);
+    c.fill();
+    c.strokeStyle = infected ? 'rgba(255, 240, 195, 0.55)' : 'rgba(255, 232, 238, 0.24)';
+    c.lineWidth = 1;
+    c.stroke();
+    // Subtle translucent organelles + wet specular highlight crescent
+    c.fillStyle = infected ? 'rgba(255, 220, 140, 0.45)' : 'rgba(255, 235, 225, 0.22)';
+    c.beginPath();
+    c.ellipse(cell.rx * 0.26, -cell.ry * 0.16, Math.min(5, cell.rx * 0.11), Math.min(3.5, cell.ry * 0.14), 0.3, 0, TAU);
+    c.fill();
+    c.beginPath();
+    c.ellipse(-cell.rx * 0.24, -cell.ry * 0.38, cell.rx * 0.36, cell.ry * 0.14, -0.15, 0, TAU);
+    c.fillStyle = 'rgba(255, 250, 246, 0.22)';
     c.fill();
     c.restore();
 
@@ -1019,7 +1051,8 @@
     }
   }
 
-  function bakeStaticBase(c, type, vessels, walls, zones) {
+  function bakeStaticBase(c, type, vessels, walls, zones, mapH, hasLowerBank) {
+    mapH = mapH || WORLD_H;
     var palettes = {
       skin: ['#683430', '#4f2424', '#331618'],
       muscle: ['#5d242a', '#481a20', '#311116'],
@@ -1032,21 +1065,47 @@
       vessel: ['#4a181e', '#341016', '#210a0f']
     };
     var pal = palettes[type] || palettes.skin;
-    var bg = c.createRadialGradient(WORLD_W * 0.5, WORLD_H * 0.48, 120, WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.65);
+    var bg = c.createRadialGradient(WORLD_W * 0.5, mapH * 0.48, 120, WORLD_W * 0.5, mapH * 0.5, WORLD_W * 0.65);
     bg.addColorStop(0, pal[0]); bg.addColorStop(0.6, pal[1]); bg.addColorStop(1, pal[2]);
     c.fillStyle = bg;
-    c.fillRect(0, 0, WORLD_W, WORLD_H);
+    c.fillRect(0, 0, WORLD_W, mapH);
 
-    // Subtle extracellular matrix dots
+    // Subtle extracellular matrix dots + organic collagen fiber strands
     for (var i = 0; i < 620; i++) {
       var tx = hash(i * 13 + 7) * WORLD_W;
-      var ty = hash(i * 29 + 3) * WORLD_H;
+      var ty = hash(i * 29 + 3) * mapH;
       var tr = 14 + hash(i * 41) * 38;
       var tg = c.createRadialGradient(tx, ty, 1, tx, ty, tr);
-      tg.addColorStop(0, i % 2 ? 'rgba(255, 182, 168, 0.05)' : 'rgba(20, 5, 10, 0.14)');
+      tg.addColorStop(0, i % 2 ? 'rgba(255, 182, 168, 0.055)' : 'rgba(16, 4, 10, 0.16)');
       tg.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = tg;
       c.beginPath(); c.arc(tx, ty, tr, 0, TAU); c.fill();
+    }
+    c.save();
+    c.lineCap = 'round';
+    for (var f = 0; f < 46; f++) {
+      var fx = hash(f * 61 + 5) * WORLD_W;
+      var fy = hash(f * 83 + 11) * mapH;
+      var fang = hash(f * 17) * TAU;
+      var flen = 120 + hash(f * 23) * 180;
+      c.strokeStyle = f % 2 ? 'rgba(255, 210, 198, 0.048)' : 'rgba(135, 214, 224, 0.036)';
+      c.lineWidth = 1.4 + (f % 3) * 0.8;
+      c.beginPath();
+      c.moveTo(fx, fy);
+      c.quadraticCurveTo(fx + Math.cos(fang + 0.4) * flen * 0.5, fy + Math.sin(fang + 0.4) * flen * 0.5,
+        fx + Math.cos(fang) * flen, fy + Math.sin(fang) * flen);
+      c.stroke();
+    }
+    c.restore();
+
+    if (type === 'trachea') {
+      // Subtle submucosal cell buffer band tint between trachea surface and blood vessel
+      var bufGrad = c.createLinearGradient(0, 340, 0, 1070);
+      bufGrad.addColorStop(0, 'rgba(115, 210, 222, 0.04)');
+      bufGrad.addColorStop(0.5, 'rgba(130, 198, 224, 0.09)');
+      bufGrad.addColorStop(1, 'rgba(170, 92, 108, 0.08)');
+      c.fillStyle = bufGrad;
+      c.fillRect(0, 340, WORLD_W, 730);
     }
 
     // Top epidermis layer bar for skin (matching Image 2!)
@@ -1139,7 +1198,12 @@
     c.font = '600 14px "PingFang SC", sans-serif';
     c.fillStyle = 'rgba(255, 228, 214, 0.34)';
     if (type !== 'vessel') {
-      c.fillText('薄壁血管通道 · 两侧窄缝均可穿过 ↕', 165, VESSEL_Y + 5);
+      if (type === 'trachea') {
+        c.fillText('薄壁血管通道 · 上侧窄缝通往细胞缓冲带 ↑', 165, VESSEL_Y + 5);
+        c.fillText('气管-血管细胞缓冲带（病原可穿纤毛侵入并感染）', 165, 382);
+      } else {
+        c.fillText('薄壁血管通道 · 两侧窄缝均可穿过 ↕', 165, VESSEL_Y + 5);
+      }
     } else {
       c.fillText('主动脉与淋巴加速干道 · 顺流漂浮增伤 →', 160, 560);
     }

@@ -75,10 +75,17 @@
     var data = window.ImmuneData;
     var species = Object.assign({}, data.species, {
       cancer: { name: '癌细胞', hp: 48, speed: 47, r: 15, color: '#db87ff' },
-      parasite: { name: '巨型寄生虫', hp: 1550, speed: 18, r: 36, color: '#ffac76' }
+      parasite: { name: '巨型寄生虫', hp: 1550, speed: 18, r: 36, color: '#ffac76' },
+      parasite_egg: { name: '寄生虫卵', hp: 260, speed: 0, r: 18, color: '#e5a4ff' }
     });
     var tier = world.difficultyTiers[config.difficulty] || world.difficultyTiers.mid;
-    var waveScale = config.mode === 'story' ? (config.track === 'dark' ? 2 : 1.3) : tier.enemyMult;
+    var maxBCells = Number.isFinite(config.bCellLimit) && config.bCellLimit > 0 ? config.bCellLimit : tier.bCells;
+    var neighborThreat = Number(config.neighborThreat) || 0;
+    var emergencyBoost = !!config.emergencyBoost;
+    var emStat = emergencyBoost ? 1.05 : 1;
+    var emCd = emergencyBoost ? (1 / 1.05) : 1;
+    var emDef = emergencyBoost ? 0.95 : 1;
+    var waveScale = config.mode === 'story' ? (config.track === 'dark' ? 2 : 1.3) : (tier.enemyMult + neighborThreat * 0.15);
     var render = window.ImmuneRender;
     var art = window.PatrolArt;
     var roam = !!config.roam;
@@ -136,8 +143,11 @@
     var nets = [];
     var effects = [];
     var particles = [];
+    var floaters = [];
+    var shakeMag = 0;
     var fields = new Map();
     var boss = null;
+    var bosses = [];
     var kills = 0;
     var totalEnemies = 0;
     var time = 0;
@@ -176,15 +186,15 @@
     function banner(message, tone) { if (callbacks.onBanner) callbacks.onBanner(message, tone); }
 
     function makeCell(type, def, position, level) {
-      var maxHp = Math.round(def.hp * (1 + (level - 1) * 0.23) * boostState.hpMult);
+      var maxHp = Math.round(def.hp * (1 + (level - 1) * 0.23) * boostState.hpMult * emStat);
       return {
         type: type, def: def, x: position.x, y: position.y, r: def.r, hp: maxHp, maxHp: maxHp,
-        speed: def.speed * (1 + (level - 1) * 0.07), level: level, angle: 0, targetAngle: 0, motion: 0,
+        speed: def.speed * (1 + (level - 1) * 0.07) * emStat, level: level, angle: 0, targetAngle: 0, motion: 0,
         maxEnzymes: def.maxEnzymes || (type === 'neutrophil' ? 10 : 0),
         enzymes: def.maxEnzymes || (type === 'neutrophil' ? 10 : 0), enzymeProgress: 0,
         attackIn: 0, buffUntil: 0, hasteUntil: 0, rallyUntil: 0, invulnerableUntil: 0, biteTime: -1,
         canCaptureAntigen: def.canCaptureAntigen === true, hasAntigen: false, lastCombatAt: -Infinity,
-        damage: (def.damage || 0) * (1 + (level - 1) * 0.30)
+        damage: (def.damage || 0) * (1 + (level - 1) * 0.30) * emStat
       };
     }
 
@@ -198,7 +208,7 @@
       var vesselSlot = 0, garrisonSlot = 0;
       entries.forEach(function (entry) {
         var def = world.allyUnits[entry.type];
-        if (entry.type === 'bcell' && bCount >= tier.bCells) return;
+        if (entry.type === 'bcell' && bCount >= maxBCells) return;
         if (!def || (arriving && entry.uid && allies.some(function (ally) {
           return ally.uid === entry.uid && ally.hp > 0;
         }))) return;
@@ -222,7 +232,7 @@
         ally.home = { x: ally.x, y: ally.y };
         if (!ally.waiting) ally.garrisonAnchor = true;
       });
-      while (!roam && bCount < tier.bCells) {
+      while (!roam && bCount < maxBCells) {
         addAlly('bcell', world.allyUnits.bcell, node, 1, 'resident');
       }
     }
@@ -231,11 +241,11 @@
       var ally = makeCell(type, def, position, level);
       ally.source = source;
       ally.slot = nextAllySlot++;
-      ally.supportAt = time + (type === 'dc' ? 10 : 5) * bodyState.aiCdMult;
+      ally.supportAt = time + (type === 'dc' ? 10 : 5) * bodyState.aiCdMult * emCd;
       if (type === 'bcell') {
         ally.clonesMade = 0;
         ally.maxClones = 2;
-        ally.x = node.x + (bCount - (tier.bCells - 1) / 2) * 33;
+        ally.x = node.x + (bCount - (maxBCells - 1) / 2) * 33;
         ally.y = node.y;
         bCount++;
         ally.activated = false;
@@ -254,25 +264,56 @@
         bodyState.enemyHpMult * (options.hpMult || 1)));
       var enemy = {
         kind: kind, x: position.x, y: position.y, hp: hp, max: hp, r: def.r, angle: 0, targetAngle: 0,
-        speed: def.speed + (options.boss ? 28 : 16), attackIn: 0, hurt: 0, rootUntil: 0,
+        speed: def.speed + (kind === 'parasite_egg' ? 0 : (options.boss ? 28 : 16)), attackIn: 0, hurt: 0, rootUntil: 0,
         slowUntil: 0, antibodyUntil: 0, infectAt: 0, mark: false, alerted: false, boss: !!options.boss, elite: !!options.elite,
         stray: !!options.stray, home: position, rushAt: time + 4.5, rushUntil: 0, warningUntil: 0
       };
-      if (kind === 'parasite') enemy.shield = 620;
+      if (kind === 'parasite') {
+        var adultMaxHp = hp;
+        var adultMaxShield = 620;
+        var adultSpeed = def.speed + 28;
+        enemy.adultMaxHp = adultMaxHp;
+        enemy.adultMaxShield = adultMaxShield;
+        enemy.adultSpeed = adultSpeed;
+        if (options.juvenile) {
+          enemy.juvenile = true;
+          enemy.max = Math.max(1, Math.round(adultMaxHp * 0.7));
+          enemy.hp = enemy.max;
+          enemy.maxShield = Math.round(adultMaxShield * 0.7);
+          enemy.shield = enemy.maxShield;
+          enemy.speed = adultSpeed * 0.7;
+          enemy.r = Math.round(def.r * 0.7);
+          enemy.matureAt = 0;
+        } else {
+          enemy.juvenile = false;
+          enemy.maxShield = adultMaxShield;
+          enemy.shield = adultMaxShield;
+          enemy.speed = adultSpeed;
+          enemy.cellsDestroyed = 0;
+        }
+      }
+      if (kind === 'parasite_egg') {
+        enemy.maxShield = 120;
+        enemy.shield = 120;
+        enemy.shieldRegen = 4;
+        enemy.hatchAt = time + 15;
+        enemy.speed = 0;
+      }
       if (kind === 'cancer') {
         enemy.r = options.radius || def.r;
         enemy.generation = options.generation || 0;
         enemy.divisions = Math.max(0, 3 - enemy.generation);
-        enemy.divideAt = time + 6;
+        enemy.divideAt = time + 4;
       }
       if (kind === 'latent') {
         enemy.hidden = true;
         enemy.load = 1;
         enemy.burstTimer = 12;
       }
-      enemy.infectAt = time + 2 + Math.random() * 4;
+      enemy.infectAt = kind === 'cancer' ? (time + 1.5) : (time + 2 + Math.random() * 4);
       resolveEnemy(enemy);
       enemies.push(enemy);
+      if (enemy.boss) bosses.push(enemy);
       totalEnemies++;
       return enemy;
     }
@@ -323,18 +364,29 @@
         });
         if (lowerSeed) convertCell(lowerSeed);
       }
-      if (!roam && config.boss) {
-        var kind = typeof config.boss === 'string' && species[config.boss] ? config.boss : 'boss';
-        var bossR = species[kind].r;
-        var bossPos = terrain.pickEnemySpawn(Math.random, bossR);
-        for (var i = 0; i < 12; i++) {
-          var candidate = terrain.pickEnemySpawn(Math.random, bossR);
-          var preferred = kind === 'parasite'
-            ? distance(candidate, { x: 1130, y: 550 }) < distance(bossPos, { x: 1130, y: 550 })
-            : candidate.x > bossPos.x;
-          if (preferred && fittingSpawn(candidate, bossR, terrain.isFullVessel)) bossPos = candidate;
+      if (!roam && (config.boss || (config.bossCount || 0) > 0 || config.difficulty === 'extreme')) {
+        var totalBosses = Math.max(config.boss ? 1 : 0, Number(config.bossCount) || (config.difficulty === 'extreme' ? 2 : 0));
+        var extraPool = ['boss_crypto', 'boss_cdiff', 'boss_biofilm', 'boss'];
+        for (var bi = 0; bi < totalBosses; bi++) {
+          var kind;
+          if (bi === 0 && typeof config.boss === 'string' && species[config.boss]) {
+            kind = config.boss;
+          } else {
+            kind = extraPool[(bi + (config.boss === extraPool[0] ? 1 : 0)) % extraPool.length];
+            if (!species[kind]) kind = 'boss';
+          }
+          var bossR = species[kind].r;
+          var bossPos = terrain.pickEnemySpawn(Math.random, bossR);
+          for (var i = 0; i < 12; i++) {
+            var candidate = terrain.pickEnemySpawn(Math.random, bossR);
+            var preferred = kind === 'parasite'
+              ? distance(candidate, { x: 1130, y: 550 }) < distance(bossPos, { x: 1130, y: 550 })
+              : candidate.x > bossPos.x;
+            if (preferred && fittingSpawn(candidate, bossR, terrain.isFullVessel)) bossPos = candidate;
+          }
+          var spawnedBoss = spawnEnemy(kind, bossPos, { boss: true, elite: true });
+          if (!boss) boss = spawnedBoss;
         }
-        boss = spawnEnemy(kind, bossPos, { boss: true, elite: true });
       }
       if (terrain.type === 'gut') {
         for (var j = 0; j < 3; j++) {
@@ -342,10 +394,15 @@
           probiotics.push({ kind: 'bifido', x: home.x, y: home.y, home: home, r: 11, speed: 91, angle: 0, slot: j, bumpAt: 0 });
         }
       }
+      var ratioInfected = roam ? 0 : (Number(config.initialInfectedRatio) > 0
+        ? Math.max(1, Math.round(hostCells.length * Number(config.initialInfectedRatio)))
+        : (config.difficulty === 'extreme' ? Math.max(1, Math.round(hostCells.length / 3)) : 0));
       var initLatent = roam ? 0 : Math.min(hostCells.length, Math.max(0, Math.floor(Number(config.initialLatentCells) || 0)));
-      for (var lc = 0; lc < initLatent; lc++) {
-        var hc = hostCells[Math.floor(lc * hostCells.length / initLatent)];
-        hc.state = 'latent';
+      var initTotal = Math.min(hostCells.length, Math.max(ratioInfected, initLatent));
+      for (var lc = 0; lc < initTotal; lc++) {
+        var hc = hostCells[Math.floor(lc * hostCells.length / initTotal)];
+        if (hc.state !== 'healthy') continue;
+        hc.state = ratioInfected > initLatent && lc % 2 === 1 ? 'infected' : 'latent';
         hc.hp = 52;
         hc.load = 1;
         hc.burstMax = hc.burstTimer = 12;
@@ -469,7 +526,7 @@
     function updateEnzymes(cell, dt) {
       if (cell.enzymes >= cell.maxEnzymes) return;
       cell.enzymeProgress += dt;
-      var interval = 0.5 / boostState.enzymeSpeedMult;
+      var interval = 0.5 * emCd / boostState.enzymeSpeedMult;
       while (cell.enzymeProgress + 1e-8 >= interval && cell.enzymes < cell.maxEnzymes) {
         cell.enzymeProgress -= interval;
         cell.enzymes++;
@@ -509,6 +566,16 @@
 
     function ring(x, y, radius, color, duration) {
       effects.push({ kind: 'ring', x: x, y: y, radius: radius, color: color, born: time, end: time + duration });
+    }
+
+    function addFloater(x, y, text, color, scale) {
+      if (floaters.length >= 42) floaters.shift();
+      floaters.push({ x: x + (Math.random() - 0.5) * 14, y: y - 12, text: text, color: color || '#fff4cf',
+        scale: scale || 1, born: time, end: time + 0.85 });
+    }
+
+    function addShake(amount) {
+      shakeMag = Math.min(12, Math.max(shakeMag, amount));
     }
 
     function movement(entity, move, speed, friendly, dt) {
@@ -603,6 +670,7 @@
         cell.exposedUntil = time + 9 * boostState.antibodyDurationMult;
         if (revealed) {
           ring(cell.x, cell.y, cell.r + 18, '#8dfff9', 0.62);
+          addFloater(cell.x, cell.y - cell.r, '识破!', '#7dfff2', 1.15);
           banner('抗体识破潜伏细胞！AI 已锁定目标', 'good');
         }
       }
@@ -623,6 +691,23 @@
         enemy.mark = true;
         enemy.slowUntil = time + 2.6;
       }
+      if (enemy.kind === 'parasite_egg') {
+        if (pierce || !(enemy.shield > 0)) {
+          return damageEnemy(enemy, damage, from);
+        }
+        // 1.3 F: Egg has 90% DR shield that absorbs 80% of incoming non-pierce attack damage
+        var absorbedRaw = damage * 0.80;
+        var shieldLoss = absorbedRaw * 0.10;
+        var toHp = damage * 0.20;
+        if (shieldLoss > enemy.shield) {
+          var leftoverRaw = (shieldLoss - enemy.shield) * 10;
+          enemy.shield = 0;
+          toHp += leftoverRaw;
+        } else {
+          enemy.shield -= shieldLoss;
+        }
+        return damageEnemy(enemy, toHp, from);
+      }
       if (enemy.kind === 'parasite') {
         var absorbed = pierce ? 0 : Math.min(enemy.shield, damage * 0.55);
         enemy.shield -= absorbed;
@@ -640,26 +725,39 @@
       enemy.hurt = 0.09;
       enemy.impact = Math.atan2(enemy.y - from.y, enemy.x - from.x);
       enemy.alerted = true;
+      if (damage >= 8 && (from === player || enemy.boss || damage >= 28)) {
+        addFloater(enemy.x, enemy.y - enemy.r, '-' + Math.round(damage),
+          from === player ? (damage >= 35 ? '#ffdf78' : '#ffffff') : '#ffb9cf', damage >= 35 ? 1.12 : 0.94);
+      }
       if (!enemy.hp) {
         if (enemy.kind === 'latent' && !enemy.released) releaseCell(enemy, true);
         enemy.dead = true;
         kills++;
         dropAntigen(enemy);
         emit(enemy.x, enemy.y, enemy.boss ? 45 : 9, species[enemy.kind].color, enemy.boss ? 168 : 80);
-        if (enemy.boss) { ring(enemy.x, enemy.y, 168, '#e4bdff', 0.65); sound('burst'); }
+        if (enemy.boss) {
+          ring(enemy.x, enemy.y, 168, '#e4bdff', 0.65);
+          addShake(9);
+          addFloater(enemy.x, enemy.y - enemy.r, '首领击破!', '#ffde82', 1.3);
+          sound('burst');
+        }
       }
       return !enemy.hp;
     }
 
     function hurt(cell, damage, periodic) {
       if (cell.hp <= 0 || (!periodic && cell.invulnerableUntil > time)) return false;
-      cell.hp = Math.max(0, cell.hp - damage *
-        (cell === player && guard && !periodic ? 0.75 : 1));
+      var actual = damage * emDef * (cell === player && guard && !periodic ? 0.75 : 1);
+      cell.hp = Math.max(0, cell.hp - actual);
       if (!periodic) {
         cell.lastCombatAt = time;
         cell.invulnerableUntil = time + (cell === player ? 0.30 : 0.18);
         emit(cell.x, cell.y, 4, '#ff9a9c', 53);
-        if (cell === player) sound('hit');
+        if (cell === player) {
+          addShake(Math.min(7, 2.5 + actual * 0.25));
+          addFloater(cell.x, cell.y - cell.r, '-' + Math.round(actual), '#ff7894', 1.05);
+          sound('hit');
+        }
       }
       return true;
     }
@@ -730,7 +828,7 @@
 
     function triggerDash() {
       if (!canUseSkills() || time < dashReadyAt) return false;
-      dashReadyAt = time + DASH_COOLDOWN[commander.id];
+      dashReadyAt = time + DASH_COOLDOWN[commander.id] * emCd;
       var input = playerInput();
       var angle = input.x || input.y ? Math.atan2(input.y, input.x) : player.angle;
       if (player.type === 'nk') {
@@ -765,7 +863,7 @@
     function triggerSecondSkill() {
       if (!canUseSkills() || player.type !== 'dc' || time < secondSkillReadyAt) return false;
       var nearby = nearest(player, allies, 170);
-      secondSkillReadyAt = time + (nearby ? 10 : 20);
+      secondSkillReadyAt = time + (nearby ? 10 : 20) * emCd;
       if (nearby) {
         guard = { x: player.x + 35, y: player.y, r: 8, expiresAt: time + 12, hitAt: time };
       } else {
@@ -799,7 +897,7 @@
 
     function triggerFlare() {
       if (!canUseSkills() || time < flareReadyAt) return false;
-      flareReadyAt = time + 11 * boostState.flareCdMult;
+      flareReadyAt = time + 11 * boostState.flareCdMult * emCd;
       ring(player.x, player.y, 230, '#79fff0', 0.7);
       emit(player.x, player.y, 28, '#a6ffde', 125);
       allies.forEach(function (ally) {
@@ -817,7 +915,7 @@
     function engagePlayer(dt) {
       updateEnzymes(player, dt);
       player.attackIn -= dt;
-      if (player.type === 'nk') { updateNk(player, 23, 0.72); return; }
+      if (player.type === 'nk') { updateNk(player, 23 * emStat, 0.72 * emCd); return; }
       if (player.type === 'macrophage') digest(dt);
       if (player.attackIn > 0) return;
       if (player.type === 'dc' || player.type === 'eosinophil') {
@@ -825,11 +923,11 @@
         var ranged = combatTarget(player, range, function (target) { return clearPath(player, target, 0); });
         if (!ranged) return;
         if (player.type === 'dc') {
-          fireShot(player, ranged, 16, 'cytokine');
-          player.attackIn = 0.55;
+          fireShot(player, ranged, 16 * emStat, 'cytokine');
+          player.attackIn = 0.55 * emCd;
         } else {
-          fireEosinophil(player, ranged, 38, eoCharges > 0);
-          player.attackIn = 1.6;
+          fireEosinophil(player, ranged, 38 * emStat, eoCharges > 0);
+          player.attackIn = 1.6 * emCd;
           if (eoCharges > 0) eoCharges--;
         }
         return;
@@ -845,18 +943,18 @@
       player.lastCombatAt = time;
       if (macrophage && !target.state && !target.boss && !data.infected(target.kind) &&
           (!data.capsule(target.kind) || target.digestMark || target.antibodyUntil > time) &&
-          target.hp <= 26 * attackPower(player) && player.cargo.length < 4) {
+          target.hp <= 26 * emStat * attackPower(player) && player.cargo.length < 4) {
         var swallowDamage = target.hp;
         if (target.antibodyUntil > time) swallowDamage /= 1.35;
         hit(target, swallowDamage, player, true);
         player.cargo.push({ kind: target.kind, progress: 0, duration: target.max > 25 ? 1.45 : 0.95 });
-        player.attackIn = time < dashUntil ? 0.09 : 0.22;
+        player.attackIn = (time < dashUntil ? 0.09 : 0.22) * emCd;
         emit(player.x, player.y, 7, '#82f7db', 47);
         sound('pickup');
       } else {
-        var damage = macrophage ? (time < dashUntil ? 29 : 22) : 16;
+        var damage = (macrophage ? (time < dashUntil ? 29 : 22) : 16) * emStat;
         hit(target, damage * attackPower(player) * (player.downstream ? 1.3 : 1), player, false);
-        player.attackIn = macrophage ? 0.47 : 0.24;
+        player.attackIn = (macrophage ? 0.47 : 0.24) * emCd;
         effects.push({ kind: 'slash', x: player.x, y: player.y, angle: player.angle,
           halfArc: macrophage ? Math.PI * 0.5 : (50 * Math.PI / 180),
           radius: player.r + 15, color: commander.color, born: time, end: time + 0.18 });
@@ -869,6 +967,7 @@
         cargo.progress = Math.min(1, cargo.progress + dt / cargo.duration);
         if (cargo.progress < 1) return true;
         heal(player, 4 + boostState.digestHealBonus);
+        addFloater(player.x, player.y - player.r, '+' + (4 + boostState.digestHealBonus) + ' HP', '#8effc8', 1);
         ring(player.x, player.y, 67, '#a3ef96', 0.38);
         enemies.concat(hostCells.filter(isInfectedCell)).forEach(function (enemy) {
           if (distance(enemy, player) < 67 + enemy.r && clearPath(player, enemy, 0)) {
@@ -989,7 +1088,7 @@
       if (kind === 'igg') target.iggPending = (target.iggPending || 0) + 1;
       shots.push({ x: cell.x, y: cell.y, from: cell, target: target, damage: damage, kind: kind,
         explosive: !!explosive, peerTarget: peerTarget || null, angle: cell.targetAngle,
-        end: time + (kind === 'igg' ? 1.6 : 0.82) });
+        end: time + (kind === 'igg' ? 3.8 : 0.82) });
     }
 
     function fireEosinophil(cell, target, damage, empowered) {
@@ -1038,7 +1137,7 @@
             radius: ally.r + 12, color: ally.def.color, born: time, end: time + 0.14 });
       }
       var cooldown = ally.type === 'eosinophil' ? 1.6 : ally.def.attackCd;
-      ally.attackIn = cooldown * bodyState.aiCdMult * (ally.type === 'bcell' && ally.hasteUntil > time ? 0.8 : 1);
+      ally.attackIn = cooldown * bodyState.aiCdMult * emCd * (ally.type === 'bcell' && ally.hasteUntil > time ? 0.8 : 1);
     }
 
     function updateCellStatus(cell, dt) {
@@ -1143,7 +1242,7 @@
         summonHelper(ally);
       }
       ally.attackIn -= dt;
-      if (ally.type === 'nk') { updateNk(ally, ally.damage, ally.def.attackCd * bodyState.aiCdMult); return; }
+      if (ally.type === 'nk') { updateNk(ally, ally.damage, ally.def.attackCd * bodyState.aiCdMult * emCd); return; }
       if (ally.attackIn > 0 || (ally.type === 'neutrophil' && !ally.enzymes)) return;
       var range = attackRange(ally);
       var strike = combatTarget(ally, range < 50 ? range + 100 : range, function (enemy) {
@@ -1153,27 +1252,77 @@
       if (strike) allyAttack(ally, strike);
     }
 
+    function spawnParasiteEgg(parent) {
+      var tailAngle = parent.angle + Math.PI;
+      var egg = spawnAround('parasite_egg', parent, tailAngle, false);
+      ring(egg.x, egg.y, 44, '#e5a4ff', 0.55);
+      addFloater(egg.x, egg.y - 16, '产卵!', '#f0a6ff', 1.15);
+      banner('⚠ 寄生虫产下一枚虫卵！15 秒后孵化，请用破盾攻击速清！', 'warn');
+      return egg;
+    }
+
+    function matureParasite(enemy) {
+      var hpRatio = enemy.max > 0 ? clamp(enemy.hp / enemy.max, 0, 1) : 1;
+      var shieldRatio = enemy.maxShield > 0 ? clamp((enemy.shield || 0) / enemy.maxShield, 0, 1) : 0;
+      var adultMaxHp = enemy.adultMaxHp || Math.max(1, Math.round(species.parasite.hp * bodyState.enemyHpMult));
+      var adultMaxShield = enemy.adultMaxShield || 620;
+      enemy.juvenile = false;
+      enemy.matureAt = 0;
+      enemy.max = adultMaxHp;
+      enemy.hp = Math.max(1, adultMaxHp * hpRatio);
+      enemy.maxShield = adultMaxShield;
+      enemy.shield = adultMaxShield * shieldRatio;
+      enemy.speed = enemy.adultSpeed || (species.parasite.speed + 28);
+      enemy.r = species.parasite.r;
+      enemy.cellsDestroyed = 0;
+      ring(enemy.x, enemy.y, 88, '#ff9c6e', 0.65);
+      addFloater(enemy.x, enemy.y - enemy.r, '成年体!', '#ffb37d', 1.25);
+      addShake(6);
+      banner('⚠ 幼年寄生虫已成熟为成年体！', 'warn');
+    }
+
     function parasiteAttack(enemy, friends) {
+      var aoeR = enemy.juvenile ? Math.round(94 * 0.7) : 94;
+      var cellDmgFrac = enemy.juvenile ? 0.20 : 0.35;
+      var baseFriendDmg = enemy.juvenile ? 4.2 : 6;
+      var friendDmg = enemy.antibodyUntil > time ? baseFriendDmg * (4 / 6) : baseFriendDmg;
       if (enemy.strike) {
         if (time < enemy.strike.at) return;
         var head = enemy.strike;
+        var strikeR = head.r || aoeR;
         enemy.strike = null;
-        ring(head.x, head.y, 94, '#ff8c63', 0.42);
+        ring(head.x, head.y, strikeR, '#ff8c63', 0.42);
+        addShake(enemy.juvenile ? 3.5 : 6.5);
+        // Incidental AoE damage to nearby immune cells
         friends.forEach(function (friend) {
-          if (distance(head, friend) <= 94 + friend.r) hurt(friend, enemy.antibodyUntil > time ? 4 : 6);
+          if (distance(head, friend) <= strikeR + friend.r) hurt(friend, friendDmg);
         });
         hostCells.forEach(function (cell) {
-          if (cell.state === 'ruptured' || distance(head, hostContact(head, cell)) > 94 + cell.r) return;
-          cell.hp = Math.max(0, cell.hp - 0.35 * cell.maxHp);
-          if (!cell.hp) { terrain.markCellRuptured(cell); alertAt(cell); }
+          if (cell.state === 'ruptured' || distance(head, hostContact(head, cell)) > strikeR + cell.r) return;
+          var wasHealthy = cell.state === 'healthy';
+          cell.hp = Math.max(0, cell.hp - cellDmgFrac * cell.maxHp);
+          if (cell.hp <= 1e-6) {
+            cell.hp = 0;
+            terrain.markCellRuptured(cell);
+            alertAt(cell);
+            if (wasHealthy) {
+              if (enemy.juvenile) {
+                if (!enemy.matureAt) enemy.matureAt = time + 8;
+              } else {
+                enemy.cellsDestroyed = (enemy.cellsDestroyed || 0) + 1;
+                if (enemy.cellsDestroyed % 2 === 0) spawnParasiteEgg(enemy);
+              }
+            }
+          }
         });
-        enemy.attackIn = 1.9;
+        enemy.attackIn = enemy.juvenile ? 1.6 : 1.9;
       } else if (enemy.attackIn <= 0) {
         var center = offset(enemy, Math.cos(enemy.angle) * enemy.r, Math.sin(enemy.angle) * enemy.r);
-        var close = friends.concat(hostCells).some(function (cell) {
-          return cell.hp > 0 && distance(center, cell) < 88 + cell.r;
+        // 1.3 F: Parasite ONLY targets healthy host cells (immune cell damage is strictly incidental AoE)
+        var closeHealthy = hostCells.some(function (cell) {
+          return cell.state === 'healthy' && cell.hp > 0 && distance(center, hostContact(center, cell)) < (aoeR - 6) + cell.r;
         });
-        if (close) enemy.strike = { x: center.x, y: center.y, at: time + 0.85 };
+        if (closeHealthy) enemy.strike = { x: center.x, y: center.y, r: aoeR, at: time + (enemy.juvenile ? 0.72 : 0.85) };
       }
     }
 
@@ -1183,20 +1332,76 @@
       if (enemy.stunUntil > time) return;
       enemy.mark = enemy.antibodyUntil > time || !!enemy.digestMark;
       enemy.attackIn -= dt;
+
+      // 1.3 F: Parasite egg — no attack, slow shield auto-repair, hatches into juvenile after 15s
+      if (enemy.kind === 'parasite_egg') {
+        if (enemy.shield < enemy.maxShield) {
+          enemy.shield = Math.min(enemy.maxShield, enemy.shield + (enemy.shieldRegen || 4) * dt);
+        }
+        if (time + 1e-8 >= enemy.hatchAt) {
+          enemy.hp = 0;
+          totalEnemies = Math.max(kills, totalEnemies - 1);
+          var juv = spawnEnemy('parasite', { x: enemy.x, y: enemy.y }, { juvenile: true, boss: true, elite: true });
+          if (!boss || boss.hp <= 0) boss = juv;
+          ring(enemy.x, enemy.y, 68, '#ff9a72', 0.6);
+          banner('⚠ 寄生虫卵已孵化出幼年寄生虫！', 'warn');
+          sound('burst');
+        }
+        return;
+      }
+
+      // 1.3 F: Juvenile parasite matures into adult 8s after destroying a healthy cell
+      if (enemy.kind === 'parasite' && enemy.juvenile && enemy.matureAt && time + 1e-8 >= enemy.matureAt) {
+        matureParasite(enemy);
+      }
+
+      // 1.3 B: Cancer divides every 4 seconds
       if (enemy.kind === 'cancer' && enemy.divisions > 0 && time + 1e-8 >= enemy.divideAt) {
         enemy.divisions--;
-        enemy.divideAt = time + 6;
+        enemy.divideAt = time + 4;
         var child = spawnEnemy('cancer', offset(enemy, Math.cos(time) * enemy.r * 2, Math.sin(time) * enemy.r * 2),
           { generation: enemy.generation + 1, radius: enemy.r });
-        child.infectAt = time + 6;
+        child.infectAt = time + 1.5;
         child.home = { x: child.x, y: child.y };
         ring(enemy.x, enemy.y, 46, '#f3a2ff', 0.5);
       }
+
+      // 1.1 L: Pathogens near a vessel slit enter the blood vessel and migrate downstream to another organ
+      if (!terrain.isFullVessel && !enemy.boss && !enemy.stray && !enemy.migrating &&
+          enemy.kind !== 'cancer' && enemy.kind !== 'parasite' && enemy.kind !== 'latent' && !(enemy.rootUntil > time)) {
+        var nearSlit = terrain.gaps.find(function (g) { return distance(enemy, g) <= 58; });
+        if (nearSlit && !nearest(enemy, friends, 55)) {
+          enemy.migrating = true;
+          enemy.stray = true;
+          enemy.migrateGap = nearSlit;
+        }
+      }
+      if (enemy.migrating) {
+        var vY = terrain.vesselY || 1165;
+        var inStream = !!terrain.pointInVessel(enemy.x, enemy.y);
+        var entryGap = enemy.migrateGap || nearest(enemy, terrain.gaps, Infinity);
+        var mGoal = inStream
+          ? { x: terrain.width - 40, y: vY }
+          : (entryGap ? (entryGap.entry || { x: entryGap.x, y: vY }) : { x: enemy.x + 20, y: vY });
+        var mMove = toward(enemy, mGoal);
+        var mSpeed = enemy.speed * (enemy.slowUntil > time ? 0.65 : 1);
+        movement(enemy, mMove, mSpeed, false, dt);
+        if (enemy.x >= terrain.width - 70) {
+          enemy.hp = 0;
+          enemy.escaped = true;
+          totalEnemies = Math.max(kills, totalEnemies - 1);
+          if (callbacks.onPathogenTransfer) callbacks.onPathogenTransfer(config.organId, enemy.kind);
+        }
+        return;
+      }
+
       var host = tissueTarget(enemy);
-      var target = nearest(enemy, friends, host ? (enemy.kind === 'parasite' ? 135 : 155) : Infinity, null, function (friend) {
-        return !friend.lymphTrip && (terrain.isFullVessel || enemy.stray ||
-          (sameBank(enemy, friend) && !terrain.pointInVessel(friend.x, friend.y)));
-      });
+      // Parasite ONLY targets healthy host cells (never chases immune cells); cancer prefers healthy cells unless an immune cell is right next to it
+      var target = enemy.kind === 'parasite' ? null : nearest(enemy, friends,
+        host ? (enemy.kind === 'cancer' ? 65 : 155) : Infinity, null, function (friend) {
+          return !friend.lymphTrip && (terrain.isFullVessel || enemy.stray ||
+            (sameBank(enemy, friend) && !terrain.pointInVessel(friend.x, friend.y)));
+        });
       var goal = target || host || offset(enemy.home, 160 * Math.cos(time * 0.48 + enemy.r), 128 * Math.sin(time * 0.36 + enemy.r));
       if (goal === host) {
         var contact = hostContact(enemy, host);
@@ -1214,7 +1419,7 @@
       var speed = enemy.speed * (enemy.slowUntil > time ? 0.65 : 1);
       if (enemy.kind === 'parasite') {
         if (!enemy.strike) {
-          if (host || target) aim(enemy, target || host, 0.15);
+          if (host) aim(enemy, host, 0.15);
           movement(enemy, move, speed, false, dt);
         }
         parasiteAttack(enemy, friends);
@@ -1244,13 +1449,19 @@
       return damage * (target.boss || target.r >= 20 || Math.max(target.rx || 0, target.ry || 0) >= 40 ? 1.3 : 1);
     }
 
+    function isAntibodyMarked(entity) {
+      return entity.antibodyUntil > time || entity.exposedUntil > time || (entity.iggBound || 0) > 0;
+    }
+
     function impactShot(shot) {
       var target = shot.target;
       if (shot.kind !== 'eosinophil') {
         var antibody = shot.kind === 'igg';
         if (antibody) {
           shot.boundAt = time;
-          shot.readyAt = time + (target.isCellObstacle || data.infected(target.kind) ? 3 : 1.5);
+          // 1.3 G: Antibody delay reduced from 1.5s->1s (pathogens) and 3s->2s (infected cells)
+          shot.readyAt = time + (target.isCellObstacle || data.infected(target.kind) ? 2 : 1);
+          target.iggBound = (target.iggBound || 0) + 1;
           bindings.push(shot);
         } else hit(target, shot.damage, shot.from, false);
         return;
@@ -1260,6 +1471,7 @@
       if (!shot.explosive) return;
       ring(shot.x, shot.y, 72, '#ff815e', 0.42);
       emit(shot.x, shot.y, 14, '#ff967b', 115);
+      addShake(4.5);
       enemies.concat(hostCells).forEach(function (other) {
         if (other === target || other === shot.peerTarget || other.hp <= 0 || distance(shot, other) > 72 ||
             (other.state && !isInfectedCell(other))) return;
@@ -1267,11 +1479,30 @@
       });
     }
 
+    function findAntibodyIntercept(shot, next) {
+      var best = null, bestDist = Infinity;
+      var candidates = enemies.concat(hostCells);
+      for (var i = 0; i < candidates.length; i++) {
+        var other = candidates[i];
+        if (other === shot.target || other.hp <= 0) continue;
+        if (other.state && !isInfectedCell(other)) continue;
+        // 1.1 M: Pass right through antigens already marked by antibody; intercept if unmarked!
+        if (isAntibodyMarked(other)) continue;
+        var pt = other.isCellObstacle ? hostContact(next, other) : other;
+        if (pointToLine(pt.x, pt.y, shot.x, shot.y, next.x, next.y) <= other.r + 6) {
+          var d = distance(shot, pt);
+          if (d < bestDist) { bestDist = d; best = other; }
+        }
+      }
+      return best;
+    }
+
     function updateShots(dt) {
       bindings = bindings.filter(function (shot) {
         var target = shot.target;
         if (target.hp > 0 && time + 1e-8 < shot.readyAt) return true;
-        target.iggPending--;
+        target.iggPending = Math.max(0, (target.iggPending || 1) - 1);
+        target.iggBound = Math.max(0, (target.iggBound || 1) - 1);
         if (target.hp > 0) hit(target, shot.damage, shot.from, true, true);
         return false;
       });
@@ -1280,15 +1511,28 @@
         var antibody = shot.kind === 'igg';
         var expiredTarget = target.hp <= 0 || (target.state && (!isInfectedCell(target) || (!antibody && unexposed(target))));
         if (time >= shot.end || (expiredTarget && !shot.explosive)) {
-          if (antibody) target.iggPending--;
+          if (antibody) target.iggPending = Math.max(0, (target.iggPending || 1) - 1);
           return false;
         }
         var aimPoint = target.isCellObstacle ? hostContact(shot, target) : target;
         var move = toward(shot, aimPoint);
-        var speed = antibody ? 650 : shot.kind === 'eosinophil' ? 480 : 360;
+        // 1.1 M: Slower antibody flight speed (240 vs previous 650)
+        var speed = antibody ? 240 : shot.kind === 'eosinophil' ? 480 : 360;
         var step = Math.min(speed * dt, distance(shot, aimPoint));
         var next = offset(shot, move.x * step, move.y * step);
         if (!antibody && !clearPath(shot, next, 0, target)) return false;
+        if (antibody) {
+          var blocker = findAntibodyIntercept(shot, next);
+          if (blocker) {
+            target.iggPending = Math.max(0, (target.iggPending || 1) - 1);
+            shot.target = blocker;
+            shot.x = blocker.x;
+            shot.y = blocker.y;
+            blocker.iggPending = (blocker.iggPending || 0) + 1;
+            impactShot(shot);
+            return false;
+          }
+        }
         shot.x = next.x;
         shot.y = next.y;
         shot.angle = Math.atan2(move.y, move.x);
@@ -1442,6 +1686,7 @@
       banner('细胞爆裂 · ' + side + (cell.y < terrain.spawnPoint.y ? '上' : '下') + '方，查看雷达红圈', 'warn');
       ring(cell.x, cell.y, 84, '#ff6a9f', 0.55);
       emit(cell.x, cell.y, 22, '#ff709e', 120);
+      addShake(4.5);
     }
 
     function releaseCell(cell, early) {
@@ -1480,7 +1725,8 @@
     }
 
     function tissueTarget(enemy) {
-      if (enemy.stray || enemy.kind === 'latent' || enemy.antibodyUntil > time ||
+      if (enemy.stray || enemy.kind === 'latent' || enemy.kind === 'parasite_egg' ||
+          (enemy.kind !== 'parasite' && enemy.antibodyUntil > time) ||
           (eventType === 'wound' && !woundOpen)) return null;
       // During large waves, prioritize combat over searching for more hosts.
       if (enemy.kind === 'cancer' && (time < enemy.infectAt || enemies.length >= 32)) return null;
@@ -1490,13 +1736,16 @@
       enemy.host = nearest(enemy, hostCells, Infinity, null, function (c) {
         return c.state === 'healthy' && sameBank(enemy, c);
       });
+      if (!enemy.host && enemy.kind === 'parasite') {
+        enemy.host = nearest(enemy, hostCells, Infinity, null, function (c) { return c.state === 'healthy'; });
+      }
       return enemy.host;
     }
 
     function convertCell(cell) {
       terrain.markCellRuptured(cell);
       var tumor = spawnEnemy('cancer', cell, { radius: cell.r * 0.5 });
-      tumor.infectAt = time + 4;
+      tumor.infectAt = time + 1.5;
       ring(cell.x, cell.y, 55, '#e992ff', 0.55);
       return tumor;
     }
@@ -1505,19 +1754,22 @@
       if (!cell || cell.state !== 'healthy' || time < enemy.infectAt ||
           distance(enemy, hostContact(enemy, cell)) > cell.r + enemy.r + 9) {
         enemy.contact = 0;
+        enemy.contactCell = null;
         return;
       }
       if (enemy.contactCell !== cell) { enemy.contact = 0; enemy.contactCell = cell; }
       enemy.contact += dt;
-      if (enemy.contact < (enemy.kind === 'cancer' ? 1.2 : 0.55)) return;
+      // 1.3 B: Cancer actively converts healthy cell in 2 seconds
+      if (enemy.contact < (enemy.kind === 'cancer' ? 2 : 0.55)) return;
       enemy.contact = 0;
+      enemy.contactCell = null;
       enemy.host = null;
-      enemy.infectAt = time + 9;
+      enemy.infectAt = enemy.kind === 'cancer' ? (time + 3) : (time + 9);
       if (enemy.kind === 'cancer') {
         convertCell(cell);
         return;
       }
-      infectionReady = time + (tier.id === 'low' ? 10 : tier.id === 'high' ? 5 : 7);
+      infectionReady = time + (tier.id === 'low' ? 10 : (tier.id === 'high' || tier.id === 'extreme') ? 5 : 7);
       cell.state = Math.random() < 0.6 ? 'latent' : 'infected';
       cell.hp = 52;
       cell.load = 1;
@@ -1549,7 +1801,10 @@
       if ((eventType === 'infection' || woundOpen) && time + 1e-8 >= nextReplication) {
         nextReplication = time + 8.5 / bodyState.enemyReproMult;
         if (enemies.length > 0 && enemies.length < Math.max(32, initialEnemies + 12)) {
-          var microbes = enemies.filter(function (enemy) { return !enemy.boss && !enemy.stray && !data.infected(enemy.kind) && !(enemy.stunUntil > time) && enemy.antibodyUntil <= time; });
+          var microbes = enemies.filter(function (enemy) {
+            return !enemy.boss && !enemy.stray && enemy.kind !== 'parasite_egg' && enemy.kind !== 'cancer' &&
+              !data.infected(enemy.kind) && !(enemy.stunUntil > time) && enemy.antibodyUntil <= time;
+          });
           if (microbes.length) {
             var parent = microbes[Math.floor(Math.random() * microbes.length)];
             var child = spawnAround(parent.kind, parent, Math.random() * TAU, parent.stray);
@@ -1636,6 +1891,8 @@
 
     function updateEffects(dt) {
       effects = effects.filter(function (effect) { return effect.end > time; });
+      floaters = floaters.filter(function (f) { return f.end > time; });
+      shakeMag = shakeMag > 0.1 ? shakeMag * Math.exp(-dt * 14) : 0;
       particles = particles.filter(function (particle) {
         particle.life -= dt;
         particle.x += particle.vx * dt;
@@ -1764,8 +2021,8 @@
 
     function updateTerminal() {
       if (!config.terminalMode || roam || spectator) return;
-      // Lock terminal victory eligibility the moment the boss is defeated (or if no boss, initial wave cleared)!
-      var bossDefeated = boss ? boss.hp <= 0 : (!woundOpen && !enemies.length);
+      // Lock terminal victory eligibility the moment all bosses are defeated (or if no boss, initial wave cleared)!
+      var bossDefeated = bosses.length ? bosses.every(function (b) { return b.hp <= 0; }) : (boss ? boss.hp <= 0 : (!woundOpen && !enemies.length));
       if (!terminalCleared && bossDefeated) {
         terminalCleared = true;
         nextTerminalWave = time + 7;
@@ -1860,15 +2117,17 @@
       var permanentAllies = allies.filter(isPermanentAlly);
       var tissueCounts = { infected: 0, latent: 0, healthy: 0, ruptured: 0 };
       hostCells.forEach(function (cell) { tissueCounts[cell.state]++; });
+      var livingBosses = bosses.filter(function (b) { return b.hp > 0; });
+      var activeBoss = (boss && boss.hp > 0) ? boss : livingBosses[0] || null;
       return {
-        spectator: spectator, roam: roam,
+        spectator: spectator, roam: roam, emergencyBoost: emergencyBoost,
         enzymes: player ? player.enzymes : 0, maxEnzymes: player ? player.maxEnzymes : 0,
         secondSkillName: player ? commander.secondSkillName || '' : '',
         secondSkillReady: !!(player && commander.secondSkillName && secondSkillCd === 0 && introTimer >= introDuration),
         secondSkillCd: secondSkillCd, eoCharges: eoCharges, nkOverdrive: nkOverdriveUntil > time,
         parasiteActive: !!(player && player.parasiteUntil > time), terminalCleared: terminalCleared,
         hp: player ? player.hp : 0, maxHp: player ? player.maxHp : 0,
-        remainingEnemies: totalEnemies - kills, totalEnemies: totalEnemies, kills: kills, time: time,
+        remainingEnemies: Math.max(0, totalEnemies - kills), totalEnemies: totalEnemies, kills: kills, time: time,
         eventType: eventType, woundRepairPct: woundRepairPct,
         woundTierPct: Math.round(100 * terrain.woundTierMultiplier(woundRepairPct)),
         woundSealed: eventType === 'wound' && !woundOpen, inWoundDanger: !!flow.inWoundDanger,
@@ -1886,8 +2145,10 @@
         dashReady: !!player && introTimer >= introDuration && dashCd === 0, dashCd: dashCd,
         flareReady: !!player && introTimer >= introDuration && flareCd === 0, flareCd: flareCd,
         order: order, allyCount: permanentAllies.length, allyTotal: allyTotal,
-        bossShield: boss ? boss.shield || 0 : 0,
-        bossHp: boss ? boss.hp : 0, bossMaxHp: boss ? boss.max : 0, bossName: boss ? species[boss.kind].name : ''
+        bossCount: livingBosses.length,
+        bossShield: activeBoss ? activeBoss.shield || 0 : 0,
+        bossHp: activeBoss ? activeBoss.hp : 0, bossMaxHp: activeBoss ? activeBoss.max : 0,
+        bossName: activeBoss ? ((activeBoss.juvenile ? '幼年' : '') + species[activeBoss.kind].name + (livingBosses.length > 1 ? '（余 ' + livingBosses.length + ' 首领）' : '')) : ''
       };
     }
 
@@ -2099,20 +2360,63 @@
         ctx.fillText(String(e.divisions), 0, 4);
         if (e.divisions) {
           ctx.beginPath();
-          ctx.arc(0, 0, r + 6, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(1 - (e.divideAt - time) / 6, 0, 1));
+          ctx.arc(0, 0, r + 6, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(1 - (e.divideAt - time) / 4, 0, 1));
           ctx.strokeStyle = '#ffa4e9'; ctx.lineWidth = 2; ctx.stroke();
         }
-      } else {
-        if (e.shield > 0) circle(ctx, 0, 0, 54, '#79cfff22', '#9cdeff', 3);
-        if (e.strike) circle(ctx, e.strike.x - e.x, e.strike.y - e.y, 94, '#ff52384d', '#ff9977', 2);
-        ctx.rotate(e.angle);
-        for (var i = 9; i >= 0; i--) {
-          var x = 10 - i * 14, y = Math.sin((time + introTimer) * 4 - i * 0.65) * i * 2.3;
-          circle(ctx, x, y, 29 - i * 2, e.hurt ? '#ffe1c4' : i % 2 ? '#b75447' : '#dc7950', '#ffc482', 1.6);
-          circle(ctx, x, y - 6, 5, '#ffca8d77');
+        if (e.contact > 0 && e.contactCell && e.contactCell.state === 'healthy') {
+          var cx = e.contactCell.x - e.x, cy = e.contactCell.y - e.y;
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(e.contactCell.rx, e.contactCell.ry) + 5, -Math.PI / 2,
+            -Math.PI / 2 + TAU * clamp(e.contact / 2, 0, 1));
+          ctx.strokeStyle = '#f38eff'; ctx.lineWidth = 3; ctx.stroke();
         }
-        circle(ctx, e.r, 0, 19, '#752441', '#ffd395', 4);
-        for (var j = 0; j < 10; j++) circle(ctx, e.r + Math.cos(j * TAU / 10) * 13, Math.sin(j * TAU / 10) * 13, 3, '#ffe3b1');
+      } else if (e.kind === 'parasite_egg') {
+        var er = e.r;
+        var pulse = 1 + 0.06 * Math.sin(time * 6 + e.x);
+        if (e.shield > 0) {
+          circle(ctx, 0, 0, er + 9, '#73d6ff26', '#8fe6ff', 2.6);
+        }
+        ctx.save();
+        ctx.scale(1.18 * pulse, 0.92 * pulse);
+        circle(ctx, 0, 0, er, e.hurt ? '#ffe8ff' : '#9c5296', '#f2b8ff', 2);
+        circle(ctx, -3, -2, er * 0.45, '#5b225e');
+        ctx.restore();
+        var hatchFrac = clamp(1 - (e.hatchAt - time) / 15, 0, 1);
+        ctx.beginPath();
+        ctx.arc(0, 0, er + 13, -Math.PI / 2, -Math.PI / 2 + TAU * hatchFrac);
+        ctx.strokeStyle = '#ffbe7d'; ctx.lineWidth = 2.6; ctx.stroke();
+        ctx.fillStyle = '#fff3d6'; ctx.textAlign = 'center'; ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(Math.max(0, Math.ceil(e.hatchAt - time)) + 's', 0, 4);
+        // Egg HP & Shield bars
+        ctx.fillStyle = '#1f1526'; ctx.fillRect(-20, -er - 18, 40, 8);
+        ctx.fillStyle = '#73d6ff'; ctx.fillRect(-19, -er - 17, 38 * clamp((e.shield || 0) / (e.maxShield || 1), 0, 1), 3);
+        ctx.fillStyle = '#ff8bb3'; ctx.fillRect(-19, -er - 13, 38 * clamp(e.hp / e.max, 0, 1), 3);
+      } else {
+        var sc = e.juvenile ? 0.7 : 1;
+        var aoeR = e.juvenile ? Math.round(94 * 0.7) : 94;
+        if (e.shield > 0) circle(ctx, 0, 0, 54 * sc, '#79cfff22', '#9cdeff', 3 * sc);
+        if (e.strike) circle(ctx, e.strike.x - e.x, e.strike.y - e.y, e.strike.r || aoeR, '#ff52384d', '#ff9977', 2);
+        if (e.juvenile && e.matureAt > time) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 42, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(1 - (e.matureAt - time) / 8, 0, 1));
+          ctx.strokeStyle = '#ffdd88'; ctx.lineWidth = 3; ctx.stroke();
+        }
+        ctx.save();
+        ctx.rotate(e.angle);
+        var segs = e.juvenile ? 7 : 10;
+        for (var i = segs - 1; i >= 0; i--) {
+          var x = (10 - i * 14) * sc, y = Math.sin((time + introTimer) * 4 - i * 0.65) * i * 2.3 * sc;
+          var segR = Math.max(5, (29 - i * 2) * sc);
+          circle(ctx, x, y, segR, e.hurt ? '#ffe1c4' : (e.juvenile ? (i % 2 ? '#c46c59' : '#e89668') : (i % 2 ? '#b75447' : '#dc7950')), '#ffc482', 1.6);
+          circle(ctx, x, y - 6 * sc, 5 * sc, '#ffca8d77');
+        }
+        circle(ctx, e.r, 0, 19 * sc, '#752441', '#ffd395', 4 * sc);
+        for (var j = 0; j < 10; j++) circle(ctx, e.r + Math.cos(j * TAU / 10) * 13 * sc, Math.sin(j * TAU / 10) * 13 * sc, 3 * sc, '#ffe3b1');
+        ctx.restore();
+        if (e.juvenile) {
+          ctx.fillStyle = '#ffe5b4'; ctx.textAlign = 'center'; ctx.font = 'bold 11px sans-serif';
+          ctx.fillText(e.matureAt > time ? ('成长 ' + Math.ceil(e.matureAt - time) + 's') : '幼体', 0, -e.r - 12);
+        }
       }
       ctx.restore();
     }
@@ -2147,7 +2451,8 @@
       });
       enemies.forEach(function (enemy) {
         if (enemy.hp > 0) circle(ctx, enemy.x * scaleX, enemy.y * scaleY,
-          enemy.boss || enemy.kind === 'cancer' ? 3.2 : 1.6, enemy.kind === 'cancer' ? '#ff97f3' : '#ff6d85');
+          enemy.boss || enemy.kind === 'cancer' || enemy.kind === 'parasite_egg' ? 3.2 : 1.6,
+          enemy.kind === 'cancer' || enemy.kind === 'parasite_egg' ? '#ff97f3' : enemy.migrating ? '#ffe078' : '#ff6d85');
       });
       allies.forEach(function (ally) {
         circle(ctx, ally.x * scaleX, ally.y * scaleY, 1.9, ally.source === 'garrison' ? '#8df4cf' : '#ffd773');
@@ -2190,7 +2495,9 @@
       cam.y = clamp(cam.y, 0, Math.max(0, terrain.height - viewH));
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       ctx.save();
-      ctx.translate(-cam.x, -cam.y);
+      var shakeX = shakeMag > 0 ? Math.sin(time * 73) * shakeMag : 0;
+      var shakeY = shakeMag > 0 ? Math.cos(time * 89) * shakeMag : 0;
+      ctx.translate(-cam.x + shakeX, -cam.y + shakeY);
       terrain.drawBackground(ctx, cam.x, cam.y, Math.min(viewW, terrain.width - cam.x),
         Math.min(viewH, terrain.height - cam.y), time + introTimer * Number(!!introText.length), {
           woundRepairPct: woundsRepaired(), woundOpen: woundOpen, showPortals: config.mode === 'free' && !spectator
@@ -2213,7 +2520,10 @@
       });
       enemies.forEach(function (enemy) {
         if (enemy.hp <= 0 || !visible(enemy)) return;
-        if (enemy.kind === 'cancer' || enemy.kind === 'parasite') { drawInvader(enemy); return; }
+        if (enemy.kind === 'cancer' || enemy.kind === 'parasite' || enemy.kind === 'parasite_egg') { drawInvader(enemy); return; }
+        if (enemy.migrating) {
+          circle(ctx, enemy.x, enemy.y, enemy.r + 5, null, '#ffe078', 1.6);
+        }
         if (enemy.kind === 'latent') {
           circle(ctx, enemy.x, enemy.y, enemy.r + 4, null, enemy.hidden ? '#ec9aff' : '#8bf4fd', 1.5);
           ctx.font = 'bold 12px sans-serif';
@@ -2235,9 +2545,15 @@
         circle(ctx, guard.x - 1.5, guard.y, 3, '#594e8f');
       }
       shots.forEach(function (shot) {
-        if (shot.kind === 'igg') render.antibody(ctx, shot.x, shot.y, 5.5, shot.angle, '#ffdd79');
-        else if (shot.kind === 'eosinophil') circle(ctx, shot.x, shot.y, shot.explosive ? 7 : 5, '#ff733e', '#ffd0a0', 1.6);
-        else circle(ctx, shot.x, shot.y, 4, '#ffe5b7', '#ffb08e');
+        if (shot.kind === 'igg') {
+          line(ctx, shot.x, shot.y, shot.x - Math.cos(shot.angle) * 14, shot.y - Math.sin(shot.angle) * 14, 'rgba(255, 222, 128, 0.42)', 2.4);
+          render.antibody(ctx, shot.x, shot.y, 5.8, shot.angle, '#ffdd79');
+        } else if (shot.kind === 'eosinophil') {
+          line(ctx, shot.x, shot.y, shot.x - Math.cos(shot.angle) * 16, shot.y - Math.sin(shot.angle) * 16, 'rgba(255, 118, 72, 0.56)', shot.explosive ? 4.5 : 3);
+          circle(ctx, shot.x, shot.y, shot.explosive ? 7.5 : 5.2, '#ff733e', '#ffd8a8', 1.8);
+        } else {
+          circle(ctx, shot.x, shot.y, 4.2, '#ffe5b7', '#ffb08e');
+        }
       });
       bindings.forEach(function (shot) {
         var t = shot.target;
@@ -2251,6 +2567,49 @@
         circle(ctx, particle.x, particle.y, particle.r, particle.color);
       });
       ctx.restore();
+      // Floating combat damage & status callouts
+      if (floaters.length) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.lineJoin = 'round';
+        floaters.forEach(function (f) {
+          var q = clamp((time - f.born) / (f.end - f.born), 0, 1);
+          ctx.globalAlpha = q < 0.7 ? 1 : (1 - q) / 0.3;
+          ctx.font = '800 ' + Math.round(13 * f.scale) + 'px "PingFang SC", sans-serif';
+          var fy = f.y - q * 28;
+          ctx.strokeStyle = 'rgba(10, 14, 24, 0.88)';
+          ctx.lineWidth = 3.2;
+          ctx.strokeText(f.text, f.x, fy);
+          ctx.fillStyle = f.color;
+          ctx.fillText(f.text, f.x, fy);
+        });
+        ctx.restore();
+      }
+      ctx.restore();
+      // Screen-space ambient plasma motes + microscope optical vignette + low-HP / emergency pulse
+      ctx.save();
+      for (var pm = 0; pm < 20; pm++) {
+        var px = ((pm * 173 + time * (12 + (pm % 4) * 4) - cam.x * 0.25) % viewW + viewW) % viewW;
+        var py = ((pm * 97 + Math.sin(time * 0.9 + pm) * 18 - cam.y * 0.25) % viewH + viewH) % viewH;
+        circle(ctx, px, py, 1.2 + (pm % 3) * 0.7, pm % 3 ? 'rgba(205, 250, 246, 0.14)' : 'rgba(255, 224, 172, 0.16)');
+      }
+      var vig = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.34, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.68);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, 'rgba(4, 8, 16, 0.44)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, viewW, viewH);
+      if (player && player.hp > 0 && player.hp / player.maxHp < 0.35) {
+        var lowPulse = 0.18 + 0.14 * Math.sin(time * 7);
+        var lowVig = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, Math.min(viewW, viewH) * 0.25, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.64);
+        lowVig.addColorStop(0, 'rgba(255, 40, 75, 0)');
+        lowVig.addColorStop(1, 'rgba(255, 36, 78, ' + lowPulse + ')');
+        ctx.fillStyle = lowVig;
+        ctx.fillRect(0, 0, viewW, viewH);
+      } else if (emergencyBoost) {
+        ctx.strokeStyle = 'rgba(255, 198, 96, ' + (0.24 + 0.1 * Math.sin(time * 4)) + ')';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, viewW - 4, viewH - 4);
+      }
       ctx.restore();
       drawRadar();
       if (introTimer < introDuration && !callbacks.onIntro) {

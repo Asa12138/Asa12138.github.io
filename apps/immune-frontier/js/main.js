@@ -5,8 +5,129 @@ window.BodyStrategy.start(function () {
   var S = window.BodyStrategy;
   var B = window.TissueBattle;
   var A = window.ImmuneAudio;
+  var R = window.ImmuneRender;
+  var PA = window.PatrolArt;
 
   function el(id) { return document.getElementById(id); }
+
+  // Procedural living specimen portrait renderers (replaces plain text cards with actual cell & microbe art!)
+  function drawUnitPortrait(canvas, type, size) {
+    if (!canvas) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var px = Math.round(size * dpr);
+    if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
+    canvas.style.width = size + 'px';
+    canvas.style.height = size + 'px';
+    var c = canvas.getContext('2d');
+    var TAU = Math.PI * 2;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, size, size);
+    var half = size * 0.5;
+    var r = size * 0.36;
+    if (type === 'macrophage' && R && R.cell) {
+      R.cell(c, half, half, r * 0.92, 1.4, -0.35, 0.35, false, [], true);
+    } else if ((type === 'neutrophil' || type === 'nk' || type === 'dc') && PA && PA.hero) {
+      PA.hero(c, type, half, half, r * (type === 'dc' ? 0.68 : 0.96), 1.3);
+    } else if (type === 'eosinophil') {
+      c.save(); c.translate(half, half); c.rotate(-0.3);
+      var eg = c.createRadialGradient(-r * 0.25, -r * 0.25, 1, 0, 0, r);
+      eg.addColorStop(0, '#ffe2dc'); eg.addColorStop(0.55, '#ff8fab'); eg.addColorStop(1, '#a93a6b');
+      c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fillStyle = eg; c.fill();
+      c.strokeStyle = '#ffc7d4'; c.lineWidth = 1.4; c.stroke();
+      c.strokeStyle = '#753c8b'; c.lineWidth = r * 0.24;
+      c.beginPath(); c.moveTo(-r * 0.28, 0); c.lineTo(r * 0.28, 0); c.stroke();
+      [-1, 1].forEach(function (side) {
+        c.beginPath(); c.ellipse(r * 0.32 * side, 0, r * 0.28, r * 0.36, 0.25 * side, 0, TAU);
+        c.fillStyle = '#7c3c92'; c.fill();
+      });
+      for (var i = 0; i < 10; i++) {
+        var ang = i * TAU / 10;
+        c.beginPath(); c.arc(Math.cos(ang) * r * 0.72, Math.sin(ang) * r * 0.72, r * 0.11, 0, TAU);
+        c.fillStyle = i % 2 ? '#ff6f3d' : '#df394f'; c.fill();
+      }
+      c.restore();
+    } else {
+      // B cell / Plasma with luminous Y-shaped antibody accents
+      c.save(); c.translate(half, half);
+      var bg = c.createRadialGradient(-r * 0.25, -r * 0.3, 1, 0, 0, r);
+      bg.addColorStop(0, '#fff4c4'); bg.addColorStop(0.55, '#dca86c'); bg.addColorStop(1, '#754b6a');
+      c.beginPath(); c.arc(0, 0, r * 0.92, 0, TAU); c.fillStyle = bg; c.fill();
+      c.strokeStyle = '#ffe9ac'; c.lineWidth = 1.4; c.stroke();
+      c.beginPath(); c.arc(-r * 0.2, 0, r * 0.42, 0, TAU); c.fillStyle = '#7c5385'; c.fill();
+      if (R && R.antibody) {
+        R.antibody(c, r * 0.85, -r * 0.65, 4.5, -0.5, '#ffdf7e');
+        R.antibody(c, r * 0.9, r * 0.55, 4.2, 0.55, '#ffe89c');
+      }
+      c.restore();
+    }
+  }
+
+  function drawThreatPortrait(canvas, kind, size) {
+    if (!canvas) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var px = Math.round(size * dpr);
+    if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
+    canvas.style.width = size + 'px';
+    canvas.style.height = size + 'px';
+    var c = canvas.getContext('2d');
+    var TAU = Math.PI * 2;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, size, size);
+    var half = size * 0.5;
+    if (kind === 'cancer') {
+      var r = size * 0.28;
+      c.save(); c.translate(half, half);
+      for (var k = 0; k < 8; k++) {
+        var a = k * TAU / 8;
+        c.beginPath(); c.arc(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.78, r * 0.42, 0, TAU);
+        c.fillStyle = '#ab419c'; c.fill(); c.strokeStyle = '#ff9be0'; c.lineWidth = 1; c.stroke();
+      }
+      c.beginPath(); c.arc(0, 0, r * 0.85, 0, TAU); c.fillStyle = '#c45cd4'; c.fill();
+      c.beginPath(); c.arc(0, 0, r * 0.5, 0, TAU); c.fillStyle = '#5c1f66'; c.fill();
+      c.restore();
+    } else if (kind === 'parasite') {
+      c.save(); c.translate(half, half);
+      c.beginPath(); c.arc(0, 0, size * 0.42, 0, TAU);
+      c.fillStyle = 'rgba(121,207,255,0.14)'; c.fill();
+      c.strokeStyle = '#92dcff'; c.lineWidth = 1.6; c.stroke();
+      for (var s = 4; s >= 0; s--) {
+        var sx = 5 - s * 5.2, sy = Math.sin(s * 0.9) * 3.5;
+        c.beginPath(); c.arc(sx, sy, 8.2 - s * 0.9, 0, TAU);
+        c.fillStyle = s % 2 ? '#b75447' : '#e07d54'; c.fill();
+        c.strokeStyle = '#ffc788'; c.lineWidth = 1; c.stroke();
+      }
+      c.beginPath(); c.arc(9, 0, 5.6, 0, TAU); c.fillStyle = '#752441'; c.fill();
+      c.strokeStyle = '#ffd598'; c.lineWidth = 1.4; c.stroke();
+      c.restore();
+    } else if (R && R.icon) {
+      R.icon(canvas, kind || 'staph', size, 0.9, kind && kind.indexOf('boss') === 0);
+    }
+  }
+
+  function makeSpecimenDish(kind, isThreat, sizeClass) {
+    var sz = sizeClass === 'lg' ? 52 : sizeClass === 'md' ? 42 : 34;
+    var wrap = document.createElement('div');
+    wrap.className = 'specimen-dish ' + (sizeClass || 'sm') + (isThreat ? ' threat' : '');
+    var cv = document.createElement('canvas');
+    cv.width = sz; cv.height = sz;
+    wrap.appendChild(cv);
+    if (isThreat) drawThreatPortrait(cv, kind, sz);
+    else drawUnitPortrait(cv, kind, sz);
+    return wrap;
+  }
+
+  function statBarHtml(label, val, max, cls) {
+    var pct = Math.max(8, Math.min(100, Math.round((val / max) * 100)));
+    return '<div class="sbar-row"><span class="sbar-lbl">' + label + '</span>' +
+      '<div class="sbar-track"><div class="sbar-fill ' + (cls || '') + '" style="width:' + pct + '%"></div></div>' +
+      '<span class="sbar-val">' + Math.round(val) + '</span></div>';
+  }
+
+  var BOOST_ICON_MAP = {
+    rapid_present: 'mhc', clonal_expansion: 'igg', fibrin_anchor: 'actin',
+    lysosome_surge: 'acid', cytokine_shield: 'veil', latent_scanner: 'pulse'
+  };
+  var DASH_MAX_CD = { macrophage: 5.5, neutrophil: 6.5, nk: 9, dc: 10, eosinophil: 9.5 };
 
   var gameVersion = el('game-version').textContent;
   document.title += ' ' + gameVersion;
@@ -137,20 +258,47 @@ window.BodyStrategy.start(function () {
 
     // Quick bottom strip
     var targetOrgan = WD.organs[launch.organId] || organ;
+    var organStatus = st.mode === 'free' && S.getOrganStatus ? S.getOrganStatus(organ.id) : 'normal';
     var tissuePct = st.tissueIntegrity && typeof st.tissueIntegrity[targetOrgan.id] === 'number'
       ? Math.round(st.tissueIntegrity[targetOrgan.id]) : 100;
-    el('quick-organ-name').textContent = organ.name;
+    drawUnitPortrait(el('quick-cmd-canvas'), st.commander, 42);
+    el('quick-organ-name').textContent = st.mode === 'free' && organStatus !== 'normal'
+      ? organ.name + (organStatus === 'severe' ? '（严重感染区）' : '（感染区）')
+      : organ.name;
     var diffBadge = el('quick-diff-badge');
-    diffBadge.textContent = launch.eventUid || st.mode === 'story' ? diffDef.label : '无战事';
-    diffBadge.className = 'diff-badge ' + (launch.eventUid || st.mode === 'story' ? diffDef.id : 'low');
-    el('quick-hp-chip').textContent = '健康 ' + Math.round(st.organHealth[organ.id] || 100) + '% · 障碍细胞 ' + tissuePct + '%';
+    var threatSuffix = st.mode === 'free' && launch.neighborThreat > 0 && organStatus === 'normal'
+      ? (' +' + launch.neighborThreat + '档') : '';
+    diffBadge.textContent = (launch.eventUid || organStatus !== 'normal' || st.mode === 'story')
+      ? (diffDef.label + threatSuffix) : (threatSuffix ? '无战事' + threatSuffix : '无战事');
+    diffBadge.className = 'diff-badge ' + ((launch.eventUid || organStatus !== 'normal' || st.mode === 'story') ? diffDef.id : 'low');
+    var hpVal = st.mode === 'free' && organStatus === 'infected'
+      ? Math.round(st.emergencyHealth[organ.id] || 0)
+      : st.mode === 'free' && organStatus === 'severe' ? 0 : Math.round(st.organHealth[organ.id] || 100);
+    if (el('quick-hp-label')) {
+      el('quick-hp-label').textContent = st.mode === 'free' && organStatus === 'infected' ? '紧急' : st.mode === 'free' && organStatus === 'severe' ? '失守' : '健康';
+      el('quick-hp-val').textContent = hpVal + '%';
+      var qFill = el('quick-hp-fill');
+      qFill.style.width = hpVal + '%';
+      qFill.className = 'mini-fill' + (organStatus === 'infected' ? ' amber' : (organStatus === 'severe' || hpVal < 50) ? ' crimson' : '');
+      el('quick-tissue-val').textContent = tissuePct + '%';
+      el('quick-tissue-fill').style.width = tissuePct + '%';
+    }
+    if (st.mode === 'free' && organStatus === 'infected') {
+      el('quick-hp-chip').textContent = '紧急健康 ' + hpVal + '% · 全免疫+5% · 细胞 ' + tissuePct + '%';
+    } else if (st.mode === 'free' && organStatus === 'severe') {
+      el('quick-hp-chip').textContent = '严重感染区 · 紧急 0% · 全免疫+5% · 细胞 ' + tissuePct + '%';
+    } else {
+      el('quick-hp-chip').textContent = '健康 ' + hpVal + '% · 障碍细胞 ' + tissuePct + '%';
+    }
     el('quick-mission-line').textContent = launch.locked
-      ? '未解锁：' + launch.lockedReason
-      : launch.title + ' · +' + launch.xpReward + ' XP' + (launch.eventUid && launch.difficulty === 'high' && st.mode === 'free' ? ' · 可手动调兵' : '');
+      ? '暂不可战：' + launch.lockedReason
+      : launch.title + ' · +' + launch.xpReward + ' XP' +
+        ((launch.difficulty === 'high' || launch.difficulty === 'extreme') && (launch.eventUid || organStatus !== 'normal') && st.mode === 'free'
+          ? (' · 可手动调兵(' + (launch.maxSquad || diffDef.maxSquad) + '人)') : '');
 
     // Quick buttons: Spectate/Roam & Launch
     var specBtn = el('btn-spectate-or-roam');
-    if (st.mode === 'free' && !launch.eventUid && !organ.hq) {
+    if (st.mode === 'free' && !launch.eventUid && organStatus === 'normal' && !organ.hq) {
       specBtn.textContent = '进入溜达';
     } else {
       specBtn.textContent = '观战防线';
@@ -159,19 +307,26 @@ window.BodyStrategy.start(function () {
 
     var launchMain = el('launch-main-text');
     if (launch.locked) {
-      launchMain.textContent = '前往可打章节';
-    } else if (st.mode === 'free' && !launch.eventUid && !organ.hq) {
+      launchMain.textContent = st.mode === 'free' ? '前往周边清扫' : '前往可打章节';
+    } else if (st.mode === 'free' && !launch.eventUid && organStatus === 'normal' && !organ.hq) {
       launchMain.textContent = '巡逻清扫';
+    } else if (st.mode === 'free' && launch.difficulty === 'extreme') {
+      launchMain.textContent = '12人调兵收复';
     } else if (st.mode === 'free' && launch.difficulty === 'high') {
       launchMain.textContent = '手动调兵出击';
     } else {
       launchMain.textContent = '从血管出击';
     }
 
-    // Rail micro-hints (Image 3 style: small hint text on compact buttons!)
+    // Rail micro-hints & live outbreak badge
     el('rail-ops-sub').textContent = st.mode === 'story'
       ? (track === 'dark' ? '暗黑 ' : '常规 ') + trackCleared + '/' + trackTotal
       : '活跃战事 ' + st.freeEvents.length;
+    var opsBadge = el('rail-ops-badge');
+    if (opsBadge) {
+      opsBadge.hidden = st.mode !== 'free' || !st.freeEvents.length;
+      opsBadge.textContent = String(st.freeEvents.length);
+    }
     el('rail-roster-sub').textContent = '总兵力 ' + troops.totalCount;
     el('rail-cmd-sub').textContent = cmdDef.short.replace(' · ', '');
     el('rail-state-sub').textContent = bState.badge + ' · ' + organ.short;
@@ -215,9 +370,20 @@ window.BodyStrategy.start(function () {
           row.type = 'button';
           row.className = 'story-row' + (launch.chapterId === ch.id ? ' current' : '') + (unlocked ? '' : ' locked');
           var typeLabel = ch.terminalMode ? '绝症持久战' : ch.eventType === 'wound' ? '外伤修复' : '感染清剿';
-          row.innerHTML = '<div><b>' + ch.title + '</b><br><small>' +
-            WD.organs[ch.organ].short + ' · ' + typeLabel + ' · +' + ch.xpReward + ' XP</small></div>' +
-            '<small>' + (cleared ? '✓ 已通关' : unlocked ? '可出击' : '未解锁') + '</small>';
+          var leadKind = ch.boss || (ch.waves && ch.waves[0] && ch.waves[0].kind) || 'staph';
+          var main = document.createElement('div');
+          main.className = 'row-main';
+          main.appendChild(makeSpecimenDish(leadKind, true, 'sm'));
+          var body = document.createElement('div');
+          body.className = 'row-body';
+          body.innerHTML = '<b>' + ch.title + '</b><small>' +
+            WD.organs[ch.organ].short + ' · ' + typeLabel + ' · +' + ch.xpReward + ' XP</small>';
+          main.appendChild(body);
+          row.appendChild(main);
+          var statusTag = document.createElement('span');
+          statusTag.className = 'mini-tag' + (cleared ? '' : unlocked ? ' gold' : '');
+          statusTag.textContent = cleared ? '✓ 已通' : unlocked ? '可出击' : '未解锁';
+          row.appendChild(statusTag);
           row.addEventListener('click', function () {
             unlockAudio();
             if (!unlocked) { if (A) A.play('deny'); return; }
@@ -238,7 +404,18 @@ window.BodyStrategy.start(function () {
         button.className = 'event-row';
         var busy = st.freeEvents.some(function (item) { return item.organ === e.organ; });
         button.disabled = busy || st.freeEvents.length >= 3;
-        button.textContent = e.title + (busy ? ' · 该区域交战中' : button.disabled ? ' · 请先清理一处战事' : ' · 开启并调兵');
+        var main = document.createElement('div');
+        main.className = 'row-main';
+        main.appendChild(makeSpecimenDish(e.eventType, true, 'sm'));
+        var body = document.createElement('div');
+        body.className = 'row-body';
+        body.innerHTML = '<b>' + e.title + '</b><small>' + WD.organs[e.organ].short + ' · ' + e.kind + '</small>';
+        main.appendChild(body);
+        button.appendChild(main);
+        var pill = document.createElement('span');
+        pill.className = 'mini-tag' + (busy ? ' rose' : ' gold');
+        pill.textContent = busy ? '交战中' : button.disabled ? '战事已满' : '开启调兵';
+        button.appendChild(pill);
         button.addEventListener('click', function () {
           if (!S.startSpecial(e.id)) return;
           setDrawer(null);
@@ -256,14 +433,30 @@ window.BodyStrategy.start(function () {
         evBox.appendChild(empty);
       } else {
         st.freeEvents.forEach(function (ev) {
-          var dDef = WD.difficultyTiers[ev.difficulty || 'mid'];
+          var dDef = WD.difficultyTiers[ev.difficulty || 'mid'] || WD.difficultyTiers.mid;
+          var oStatus = S.getOrganStatus ? S.getOrganStatus(ev.organ) : 'normal';
+          var statusNote = oStatus === 'severe' ? ' · 严重感染区' : oStatus === 'infected' ? ' · 感染区' : '';
+          var pillTxt = oStatus === 'severe' ? '严重感染' : oStatus === 'infected'
+            ? ('紧急 ' + Math.round(st.emergencyHealth[ev.organ] || 0) + '%') : ('扩散 ' + Math.round(ev.spread) + '%');
+          var leadKind = ev.eventType === 'cancer' ? 'cancer' : ev.eventType === 'parasite' ? 'parasite' :
+            (ev.boss || (ev.waves && ev.waves[0] && ev.waves[0].kind) || 'staph');
           var row = document.createElement('button');
           row.type = 'button';
           row.className = 'event-row' + (st.selectedOrgan === ev.organ ? ' selected' : '');
           row.setAttribute('data-event-uid', ev.uid);
-          row.innerHTML = '<div><b>' + ev.title + '</b> <span class="diff-badge ' + dDef.id + '">' + dDef.label + '</span><br><small>' +
-            WD.organs[ev.organ].short + (ev.autoFighting ? ' · 驻防AI自主迎战' : '') + ' · +' + ev.xp + ' XP</small></div>' +
-            '<span class="event-spread-pill">扩散 ' + Math.round(ev.spread) + '%</span>';
+          var main = document.createElement('div');
+          main.className = 'row-main';
+          main.appendChild(makeSpecimenDish(leadKind, true, 'sm'));
+          var body = document.createElement('div');
+          body.className = 'row-body';
+          body.innerHTML = '<b>' + ev.title + ' <span class="diff-badge ' + dDef.id + '">' + dDef.label + '</span></b><small>' +
+            WD.organs[ev.organ].short + statusNote + (ev.autoFighting ? ' · AI迎战' : '') + ' · +' + ev.xp + ' XP</small>';
+          main.appendChild(body);
+          row.appendChild(main);
+          var sp = document.createElement('span');
+          sp.className = 'event-spread-pill';
+          sp.textContent = pillTxt;
+          row.appendChild(sp);
           row.addEventListener('click', function () {
             unlockAudio();
             S.selectOrgan(ev.organ);
@@ -286,14 +479,19 @@ window.BodyStrategy.start(function () {
       var u = WD.allyUnits[key];
       var card = document.createElement('div');
       card.className = 'recruit-card';
+      card.appendChild(makeSpecimenDish(key, false, 'md'));
       var info = document.createElement('div');
       info.className = 'recruit-info';
-      info.innerHTML = '<b style="color:' + u.color + '">' + u.name + '</b>' +
-        '<small>' + u.tag + ' · 战力 ' + u.garrisonPower + '</small>';
+      var badges = '<div class="tag-row"><span class="mini-tag">' + (u.category === 'support' ? '辅助' : '战斗') + '</span>' +
+        (u.canCaptureAntigen ? '<span class="mini-tag gold">捕抗原</span>' : '') +
+        (key === 'eosinophil' ? '<span class="mini-tag rose">破盾重炮</span>' : '') +
+        (key === 'bcell' ? '<span class="mini-tag gold">分裂×2</span>' : '') + '</div>';
+      info.innerHTML = '<b style="color:' + u.color + '">' + u.name + '</b>' + badges +
+        '<div class="stat-bars">' + statBarHtml('生命', u.hp, 140) + statBarHtml('战力', u.garrisonPower, 45, 'atk') + '</div>';
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'recruit-btn';
-      btn.textContent = '招募 ' + u.cost + ' XP';
+      btn.textContent = u.cost + ' XP';
       btn.disabled = st.xp < u.cost;
       btn.addEventListener('click', function () {
         unlockAudio();
@@ -328,6 +526,31 @@ window.BodyStrategy.start(function () {
     }
     capBox.appendChild(capBtn);
 
+    // B-Cell Carry Limit Upgrade row (1.3 C)
+    var bRow = el('bcell-upgrade-row');
+    if (bRow && S.getBCellLimit) {
+      var bBonus = st.bCellCapBonus || 0;
+      var highCap = S.getBCellLimit('high');
+      var extCap = S.getBCellLimit('extreme');
+      var bCost = bBonus === 0 ? 120 : 200;
+      bRow.innerHTML = '<div><b>B 细胞可携带上限</b><br><small style="color:#98aeb8">高难度 ' + highCap + ' 个 · 超高难度 ' + extCap + ' 个（低/中固定 1/2）</small></div>';
+      var bBtn = document.createElement('button');
+      bBtn.type = 'button';
+      bBtn.className = 'mini-btn';
+      if (bBonus >= 2) { bBtn.textContent = '已满级'; bBtn.disabled = true; }
+      else {
+        bBtn.textContent = '上限 +1 (' + bCost + ' XP)';
+        bBtn.disabled = st.xp < bCost;
+        bBtn.addEventListener('click', function () {
+          unlockAudio();
+          var r = S.upgradeBCellCap();
+          if (r && r.ok) { if (A) A.play('up'); renderStrategyUI(); }
+          else if (A) A.play('deny');
+        });
+      }
+      bRow.appendChild(bBtn);
+    }
+
     // Owned units across the squad and all non-HQ organs
     var ownedBox = el('owned-list');
     ownedBox.textContent = '';
@@ -348,8 +571,15 @@ window.BodyStrategy.start(function () {
       if (!def) return;
       var row = document.createElement('div');
       row.className = 'owned-row';
-      row.innerHTML = '<div><b style="color:' + def.color + '">' + def.name + ' Lv.' + u.level + '</b><br>' +
-        '<small style="color:#98aeb8">' + (item.loc === 'squad' ? '随行小队' : '驻守 ' + WD.organs[item.loc].short) + '</small></div>';
+      var main = document.createElement('div');
+      main.className = 'row-main';
+      main.appendChild(makeSpecimenDish(u.type, false, 'sm'));
+      var body = document.createElement('div');
+      body.className = 'row-body';
+      body.innerHTML = '<b style="color:' + def.color + '">' + def.name + ' Lv.' + u.level + '</b>' +
+        '<small style="color:#98aeb8">' + (item.loc === 'squad' ? '随行小队' : '驻守 ' + WD.organs[item.loc].short) + '</small>';
+      main.appendChild(body);
+      row.appendChild(main);
 
       var ctrl = document.createElement('div');
       ctrl.className = 'owned-controls';
@@ -397,9 +627,21 @@ window.BodyStrategy.start(function () {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cmd-card' + (st.commander === cid ? ' active' : '');
-      var agTag = cmd.canCaptureAntigen ? ' · ✓ 捕抗原' : '';
-      btn.innerHTML = '<b style="color:' + cmd.color + '">' + cmd.name + (st.commander === cid ? '（当前）' : '') + '</b>' +
-        '<small>' + cmd.role + agTag + ' · HP ' + cmd.hp + '</small><p>' + cmd.desc + '</p>';
+      btn.appendChild(makeSpecimenDish(cid, false, 'lg'));
+      var body = document.createElement('div');
+      body.className = 'cmd-body';
+      var tags = '<div class="tag-row"><span class="mini-tag">' + cmd.dashName + '</span>' +
+        (cmd.canCaptureAntigen ? '<span class="mini-tag gold">✓ 捕抗原</span>' : '') +
+        (cid === 'eosinophil' ? '<span class="mini-tag rose">无视护盾</span>' : '') +
+        (cid === 'dc' ? '<span class="mini-tag gold">双技能 Q</span>' : '') +
+        (st.commander === cid ? '<span class="mini-tag">出战中</span>' : '') + '</div>';
+      body.innerHTML = '<b style="color:' + cmd.color + '">' + cmd.name + '</b>' +
+        '<small>' + cmd.role + '</small>' + tags +
+        '<div class="stat-bars">' +
+          statBarHtml('生命', cmd.hp, 180) +
+          statBarHtml('移速', cmd.speed, 195, 'spd') +
+        '</div><p>' + cmd.desc + '</p>';
+      btn.appendChild(body);
       btn.addEventListener('click', function () {
         unlockAudio();
         S.setCommander(cid);
@@ -412,8 +654,12 @@ window.BodyStrategy.start(function () {
 
   function renderStatusPane(st, organ, launch, bState) {
     el('organ-role').textContent = organ.role;
-    el('organ-name').textContent = organ.name;
-    el('organ-hp').textContent = Math.round(st.organHealth[organ.id] || 100) + '%';
+    var oStatus = st.mode === 'free' && S.getOrganStatus ? S.getOrganStatus(organ.id) : 'normal';
+    el('organ-name').textContent = oStatus === 'severe' ? (organ.name + '（严重感染区）')
+      : oStatus === 'infected' ? (organ.name + '（感染区）') : organ.name;
+    el('organ-hp').textContent = oStatus === 'infected'
+      ? ('紧急 ' + Math.round(st.emergencyHealth[organ.id] || 0) + '%')
+      : oStatus === 'severe' ? '严重失守' : (Math.round(st.organHealth[organ.id] || 100) + '%');
     el('organ-buff').textContent = organ.buff;
     el('organ-debuff').textContent = organ.debuff;
     el('body-state-name').textContent = bState.name;
@@ -421,12 +667,13 @@ window.BodyStrategy.start(function () {
     el('mission-title').textContent = launch.title;
     el('mission-brief').textContent = launch.brief;
     var garrisonHere = launch.squad.filter(function (u) { return u.source === 'garrison'; }).length;
-    el('mission-meta-detail').textContent = '出战编制：指挥官 + ' + launch.squad.length + ' 名 AI（含本地驻防 ' + garrisonHere + ' 名）· 奖励 +' + launch.xpReward + ' XP';
+    el('mission-meta-detail').textContent = '出战编制：指挥官 + ' + launch.squad.length + ' 名 AI（含本地驻防 ' + garrisonHere + ' 名 · B 细胞上限 ' + (launch.bCellLimit || 1) + '）· 奖励 +' + launch.xpReward + ' XP';
   }
 
   function refreshLiveTickUI() {
     var st = S.getState();
     var organ = WD.organs[st.selectedOrgan] || WD.organs.skin;
+    var oStatus = st.mode === 'free' && S.getOrganStatus ? S.getOrganStatus(organ.id) : 'normal';
     var bState = WD.bodyStates[st.bodyState] || WD.bodyStates.normal;
     el('stat-xp').textContent = st.xp + ' XP';
     el('stat-body-state').textContent = bState.badge;
@@ -434,27 +681,52 @@ window.BodyStrategy.start(function () {
       el('stat-clock').textContent = fmtDayClock(st.dayHours);
       st.freeEvents.forEach(function (ev) {
         var pill = document.querySelector('[data-event-uid="' + ev.uid + '"] .event-spread-pill');
-        if (pill) pill.textContent = '扩散 ' + Math.round(ev.spread) + '%';
+        if (pill) {
+          var es = S.getOrganStatus ? S.getOrganStatus(ev.organ) : 'normal';
+          pill.textContent = es === 'severe' ? '严重感染' : es === 'infected'
+            ? ('紧急 ' + Math.round(st.emergencyHealth[ev.organ] || 0) + '%') : ('扩散 ' + Math.round(ev.spread) + '%');
+        }
       });
     }
     var tissuePct = st.tissueIntegrity && typeof st.tissueIntegrity[organ.id] === 'number'
       ? Math.round(st.tissueIntegrity[organ.id]) : 100;
-    el('quick-hp-chip').textContent = '健康 ' + Math.round(st.organHealth[organ.id] || 100) + '% · 障碍细胞 ' + tissuePct + '%';
+    var hpVal = st.mode === 'free' && oStatus === 'infected'
+      ? Math.round(st.emergencyHealth[organ.id] || 0)
+      : st.mode === 'free' && oStatus === 'severe' ? 0 : Math.round(st.organHealth[organ.id] || 100);
+    if (el('quick-hp-label')) {
+      el('quick-hp-label').textContent = st.mode === 'free' && oStatus === 'infected' ? '紧急' : st.mode === 'free' && oStatus === 'severe' ? '失守' : '健康';
+      el('quick-hp-val').textContent = hpVal + '%';
+      var qFill = el('quick-hp-fill');
+      qFill.style.width = hpVal + '%';
+      qFill.className = 'mini-fill' + (oStatus === 'infected' ? ' amber' : (oStatus === 'severe' || hpVal < 50) ? ' crimson' : '');
+      el('quick-tissue-val').textContent = tissuePct + '%';
+      el('quick-tissue-fill').style.width = tissuePct + '%';
+    }
+    if (st.mode === 'free' && oStatus === 'infected') {
+      el('quick-hp-chip').textContent = '紧急健康 ' + hpVal + '% · 全免疫+5% · 细胞 ' + tissuePct + '%';
+    } else if (st.mode === 'free' && oStatus === 'severe') {
+      el('quick-hp-chip').textContent = '严重感染区 · 紧急 0% · 全免疫+5% · 细胞 ' + tissuePct + '%';
+    } else {
+      el('quick-hp-chip').textContent = '健康 ' + hpVal + '% · 障碍细胞 ' + tissuePct + '%';
+    }
     if (st.log && st.log.length && !(S.getStorageError && S.getStorageError())) {
       el('body-log-text').textContent = st.log[0];
     }
   }
 
-  // High-Difficulty Manual Troop Dispatch Modal (Item C!)
-  function canPick(item, pool) {
+  // High / Extreme Difficulty Manual Troop Dispatch Modal (Items C & 1.3 C)
+  function canPick(item, pool, bCellLimit) {
     return item.unit.type !== 'bcell' || pool.filter(function (p) {
       return p.unit.type === 'bcell' && dispatchPickedUids.indexOf(p.unit.uid) >= 0;
-    }).length < WD.difficultyTiers.high.bCells;
+    }).length < bCellLimit;
   }
 
   function openDispatchModal(organId, fromSpectator) {
     var st = S.getState();
-    var cap = WD.difficultyTiers.high.maxSquad;
+    var preview = S.getLaunchConfig(organId, { forceMode: 'free' });
+    var diff = preview.difficulty === 'extreme' ? 'extreme' : 'high';
+    var cap = (WD.difficultyTiers[diff] || WD.difficultyTiers.high).maxSquad;
+    var bCellLimit = S.getBCellLimit ? S.getBCellLimit(diff) : (WD.difficultyTiers[diff].bCells || 3);
     var pool = [];
     st.squad.forEach(function (u) { pool.push({ unit: u, source: 'squad', locLabel: '随行小队' }); });
     Object.keys(st.garrisons).forEach(function (oid) {
@@ -466,23 +738,24 @@ window.BodyStrategy.start(function () {
     // Default recommended selection: local garrison + squad + fill up to cap
     dispatchPickedUids = [];
     pool.forEach(function (p) {
-      if (dispatchPickedUids.length < cap && canPick(p, pool) && (p.source === 'garrison' || p.source === 'squad')) {
+      if (dispatchPickedUids.length < cap && canPick(p, pool, bCellLimit) && (p.source === 'garrison' || p.source === 'squad')) {
         dispatchPickedUids.push(p.unit.uid);
       }
     });
     pool.forEach(function (p) {
-      if (dispatchPickedUids.length < cap && canPick(p, pool) && dispatchPickedUids.indexOf(p.unit.uid) < 0) {
+      if (dispatchPickedUids.length < cap && canPick(p, pool, bCellLimit) && dispatchPickedUids.indexOf(p.unit.uid) < 0) {
         dispatchPickedUids.push(p.unit.uid);
       }
     });
 
-    pendingDispatch = { organId: organId, fromSpectator: !!fromSpectator, pool: pool, cap: cap };
+    pendingDispatch = { organId: organId, fromSpectator: !!fromSpectator, pool: pool, cap: cap, bCellLimit: bCellLimit, difficulty: diff };
     if (fromSpectator && battleCtrl) {
       clearInputs();
       battleCtrl.pause(true);
     }
-    el('dispatch-title').textContent = '高难度手动调兵 · 驰援' + WD.organs[organId].short;
+    el('dispatch-title').textContent = (diff === 'extreme' ? '超高难度手动调兵（全属性 +5%）· 驰援' : '高难度手动调兵 · 驰援') + WD.organs[organId].short;
     el('dispatch-cap').textContent = String(cap);
+    if (el('dispatch-bcap')) el('dispatch-bcap').textContent = String(bCellLimit);
     renderDispatchList();
     el('dispatch-modal').hidden = false;
     el('btn-dispatch-go').focus();
@@ -499,21 +772,32 @@ window.BodyStrategy.start(function () {
       var picked = dispatchPickedUids.indexOf(u.uid) >= 0;
       var row = document.createElement('button');
       row.type = 'button';
-      row.disabled = !picked && !canPick(item, pendingDispatch.pool);
+      row.disabled = !picked && !canPick(item, pendingDispatch.pool, pendingDispatch.bCellLimit);
       row.className = 'dispatch-item' + (picked ? ' picked' : '');
-      row.innerHTML = '<div><b style="color:' + def.color + '">' + def.name + ' Lv.' + u.level + '</b><br>' +
-        '<small style="color:#98aeb8">' + item.locLabel + ' · ' + def.tag + '</small></div>' +
-        '<strong>' + (picked ? '✓ 已选' : '+ 调遣') + '</strong>';
+      var main = document.createElement('div');
+      main.className = 'row-main';
+      main.appendChild(makeSpecimenDish(u.type, false, 'sm'));
+      var body = document.createElement('div');
+      body.className = 'row-body';
+      body.innerHTML = '<b style="color:' + def.color + '">' + def.name + ' Lv.' + u.level + '</b>' +
+        '<small style="color:#98aeb8">' + item.locLabel + '</small>';
+      main.appendChild(body);
+      row.appendChild(main);
+      var stateLbl = document.createElement('strong');
+      stateLbl.style.color = picked ? 'var(--mint)' : 'var(--muted)';
+      stateLbl.textContent = picked ? '✓' : '+';
+      row.appendChild(stateLbl);
       row.addEventListener('click', function () {
         var idx = dispatchPickedUids.indexOf(u.uid);
         if (idx >= 0) dispatchPickedUids.splice(idx, 1);
-        else if (dispatchPickedUids.length < pendingDispatch.cap) dispatchPickedUids.push(u.uid);
-        else if (A) A.play('deny');
+        else if (dispatchPickedUids.length < pendingDispatch.cap && canPick(item, pendingDispatch.pool, pendingDispatch.bCellLimit)) {
+          dispatchPickedUids.push(u.uid);
+        } else if (A) A.play('deny');
         renderDispatchList();
       });
       box.appendChild(row);
     });
-    el('dispatch-count').textContent = '已选 ' + dispatchPickedUids.length + ' / ' + pendingDispatch.cap + ' 名免疫细胞';
+    el('dispatch-count').textContent = '已选 ' + dispatchPickedUids.length + ' / ' + pendingDispatch.cap + ' 名免疫细胞（B 细胞上限 ' + pendingDispatch.bCellLimit + '）';
   }
 
   function confirmDispatch() {
@@ -533,6 +817,7 @@ window.BodyStrategy.start(function () {
       el('spectator-bar').hidden = true;
       el('battle-controls-right').hidden = false;
       el('hp-panel').hidden = false;
+      drawUnitPortrait(el('hud-cmd-canvas'), st.commander, 36);
       battleCtrl.joinBattle(st.commander, pickedSquad);
       battleCtrl.pause(false);
       showBattleBanner('高难度调兵编队已就位！沿血管窄缝突入！', 'good');
@@ -586,7 +871,16 @@ window.BodyStrategy.start(function () {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'boost-pick-btn';
-      btn.innerHTML = '<small>' + card.tag + '</small><b>' + card.name + '</b><p>' + card.desc + '</p>';
+      var iconWrap = document.createElement('div');
+      iconWrap.className = 'boost-icon-wrap';
+      var cv = document.createElement('canvas');
+      cv.width = 80; cv.height = 80;
+      if (R && R.upgradeIcon) R.upgradeIcon(cv, BOOST_ICON_MAP[card.id] || 'igg');
+      iconWrap.appendChild(cv);
+      btn.appendChild(iconWrap);
+      var meta = document.createElement('div');
+      meta.innerHTML = '<small>' + card.tag + '</small><br><b>' + card.name + '</b><p>' + card.desc + '</p>';
+      btn.appendChild(meta);
       btn.addEventListener('click', function () {
         boostOpen = false;
         el('boost-modal').hidden = true;
@@ -607,17 +901,40 @@ window.BodyStrategy.start(function () {
 
     if (!isSpec) {
       var pct = Math.max(0, Math.min(100, (hud.hp / (hud.maxHp || 1)) * 100));
-      el('hud-hp-fill').style.width = pct + '%';
+      var hpFill = el('hud-hp-fill');
+      hpFill.style.width = pct + '%';
+      hpFill.classList.toggle('low', pct < 35);
       el('hud-hp-text').textContent = Math.max(0, Math.ceil(hud.hp)) + ' / ' + Math.ceil(hud.maxHp);
 
-      // Class-specific extra telemetry (Enzymes, Eosinophil charges, NK overdrive, Dark parasite)
+      // Visual enzyme pips for Neutrophil
+      var pipBox = el('hud-enzyme-pips');
+      if (pipBox) {
+        if (typeof hud.enzymes === 'number' && hud.maxEnzymes > 0) {
+          pipBox.hidden = false;
+          if (pipBox.childElementCount !== hud.maxEnzymes) {
+            pipBox.textContent = '';
+            for (var ep = 0; ep < hud.maxEnzymes; ep++) {
+              var pip = document.createElement('span');
+              pip.className = 'enzyme-pip';
+              pipBox.appendChild(pip);
+            }
+          }
+          for (var j = 0; j < pipBox.children.length; j++) {
+            pipBox.children[j].classList.toggle('on', j < hud.enzymes);
+          }
+        } else {
+          pipBox.hidden = true;
+        }
+      }
+
+      // Class-specific extra telemetry (Eosinophil charges, NK overdrive, Dark parasite, Emergency boost)
       var extra = el('hud-extra-stat');
       var parts = [];
-      if (typeof hud.enzymes === 'number' && hud.maxEnzymes > 0) parts.push('储存酶 ' + hud.enzymes + '/' + hud.maxEnzymes);
-      if (hud.eoCharges > 0) parts.push('双联爆破 ×' + hud.eoCharges);
-      if (hud.nkOverdrive) parts.push('四连过载中!');
-      if (hud.parasiteActive) parts.push('⚠ 胞内寄生掉血!');
-      if (hud.terminalCleared) parts.push('✓ 绝症目标已达 · 坚守记录中');
+      if (hud.emergencyBoost) parts.push('⚡ 紧急全属性 +5%');
+      if (hud.eoCharges > 0) parts.push('💥 双联爆破 ×' + hud.eoCharges);
+      if (hud.nkOverdrive) parts.push('⚡ 四连过载');
+      if (hud.parasiteActive) parts.push('⚠ 胞内寄生!');
+      if (hud.terminalCleared) parts.push('✓ 绝症目标已达');
       extra.hidden = !parts.length;
       extra.textContent = parts.join(' · ');
 
@@ -627,17 +944,21 @@ window.BodyStrategy.start(function () {
         el('btn-skill2-name').textContent = hud.secondSkillName;
         s2Btn.classList.toggle('cooling', !hud.secondSkillReady);
         el('btn-skill2-cd').textContent = hud.secondSkillReady ? 'Q' : hud.secondSkillCd.toFixed(1) + 's';
+        if (el('btn-skill2-mask')) el('btn-skill2-mask').style.height = hud.secondSkillReady ? '0%' : Math.min(100, (hud.secondSkillCd / 20) * 100) + '%';
       } else {
         s2Btn.hidden = true;
       }
 
       var dashBtn = el('btn-dash');
       dashBtn.classList.toggle('cooling', !hud.dashReady);
-      el('btn-dash-cd').textContent = hud.dashReady ? '空格 / J' : hud.dashCd.toFixed(1) + 's';
+      el('btn-dash-cd').textContent = hud.dashReady ? 'SPACE' : hud.dashCd.toFixed(1) + 's';
+      var dashMax = (lastLaunchConfig && DASH_MAX_CD[lastLaunchConfig.commanderId]) || 8;
+      if (el('btn-dash-mask')) el('btn-dash-mask').style.height = hud.dashReady ? '0%' : Math.min(100, (hud.dashCd / dashMax) * 100) + '%';
 
       var flareBtn = el('btn-flare');
       flareBtn.classList.toggle('cooling', !hud.flareReady);
       el('btn-flare-cd').textContent = hud.flareReady ? 'E / K' : hud.flareCd.toFixed(1) + 's';
+      if (el('btn-flare-mask')) el('btn-flare-mask').style.height = hud.flareReady ? '0%' : Math.min(100, (hud.flareCd / 11) * 100) + '%';
 
       ['engage', 'follow', 'hold'].forEach(function (ord) {
         el('order-' + ord).classList.toggle('active', hud.order === ord);
@@ -697,7 +1018,11 @@ window.BodyStrategy.start(function () {
     commitPartialTissueBeforeLeave();
     S.selectOrgan(targetOrganId);
     var cfg = S.getLaunchConfig(targetOrganId, { forceMode: 'free' });
-    if (cfg.eventUid && cfg.difficulty === 'high') {
+    if (cfg.locked) {
+      showBattleBanner(cfg.lockedReason || '须先清扫周边区域的病原', 'warn');
+      return;
+    }
+    if ((cfg.eventUid || cfg.organStatus !== 'normal') && (cfg.difficulty === 'high' || cfg.difficulty === 'extreme')) {
       if (battleCtrl) { battleCtrl.destroy(); battleCtrl = null; }
       switchView('strategy');
       openDispatchModal(targetOrganId, false);
@@ -727,6 +1052,7 @@ window.BodyStrategy.start(function () {
     var cmd = WD.commanders[config.commanderId] || WD.commanders.macrophage;
     el('hud-commander-name').textContent = cmd.short;
     el('btn-dash-name').textContent = cmd.dashName;
+    drawUnitPortrait(el('hud-cmd-canvas'), cmd.id, 36);
     el('pause-overlay').hidden = true;
     el('result-modal').hidden = true;
     el('boost-modal').hidden = true;
@@ -758,6 +1084,17 @@ window.BodyStrategy.start(function () {
       onPortalTransit: function (targetOrganId) {
         if (config.mode === 'free') transitToOrgan(targetOrganId);
       },
+      onPathogenTransfer: function (fromOrganId) {
+        if (config.mode === 'free' && S.onPathogenTransfer) {
+          var destShort = S.onPathogenTransfer(fromOrganId);
+          if (destShort) {
+            showBattleBanner('⚠ 病原体经血管转移至【' + destShort + '】！', 'warn');
+            renderLiveAlertsBar();
+          }
+        } else {
+          showBattleBanner('⚠ 病原体闯入血管试图向其他器官扩散！', 'warn');
+        }
+      },
       onSettle: function (result) {
         lastBattleResult = result;
         S.onBattleComplete(result);
@@ -780,6 +1117,7 @@ window.BodyStrategy.start(function () {
   function showResultModal(result) {
     if (A && A.scene) A.scene('result', null);
     if (A && A.play) A.play(result.won ? 'victory' : 'defeat');
+    if (el('result-crest')) el('result-crest').classList.toggle('defeat', !result.won);
     el('result-kicker').textContent = result.won ? 'MISSION CLEARED' : 'RETREAT TO MARROW';
     el('result-title').textContent = result.won
       ? (lastLaunchConfig && lastLaunchConfig.terminalMode ? '绝症终战 · 死守达成！' : '组织防线已稳固！')
@@ -894,6 +1232,9 @@ window.BodyStrategy.start(function () {
   });
 
   el('btn-state-pill').addEventListener('click', function () { unlockAudio(); setDrawer('status'); });
+  if (el('btn-quick-commander')) {
+    el('btn-quick-commander').addEventListener('click', function () { unlockAudio(); if (A) A.play('flip'); setDrawer('commander'); });
+  }
 
   ['ops', 'roster', 'commander', 'status'].forEach(function (k) {
     el('rail-' + k).addEventListener('click', function () { unlockAudio(); if (A) A.play('flip'); setDrawer(k); });
@@ -932,7 +1273,15 @@ window.BodyStrategy.start(function () {
       renderStrategyUI();
       return;
     }
-    if (st.mode === 'free' && cfg.eventUid && cfg.difficulty === 'high') {
+    if (cfg.locked && cfg.severeBlockers && cfg.severeBlockers.length) {
+      var blocker = cfg.severeBlockers[0];
+      S.selectOrgan(blocker);
+      if (WD.organs[blocker] && WD.organs[blocker].region) S.setZoomRegion(WD.organs[blocker].region);
+      if (A) A.play('flip');
+      renderStrategyUI();
+      return;
+    }
+    if (st.mode === 'free' && (cfg.eventUid || cfg.organStatus !== 'normal') && (cfg.difficulty === 'high' || cfg.difficulty === 'extreme')) {
       openDispatchModal(cfg.organId, false);
       return;
     }
@@ -943,7 +1292,7 @@ window.BodyStrategy.start(function () {
   el('btn-spectator-join').addEventListener('click', function () {
     if (!battleCtrl || !lastLaunchConfig) return;
     unlockAudio();
-    if (lastLaunchConfig.mode === 'free' && lastLaunchConfig.difficulty === 'high' && lastLaunchConfig.eventUid) {
+    if (lastLaunchConfig.mode === 'free' && (lastLaunchConfig.difficulty === 'high' || lastLaunchConfig.difficulty === 'extreme') && (lastLaunchConfig.eventUid || lastLaunchConfig.organStatus !== 'normal')) {
       openDispatchModal(lastLaunchConfig.organId, true);
       return;
     }
@@ -952,6 +1301,7 @@ window.BodyStrategy.start(function () {
     el('spectator-bar').hidden = true;
     el('battle-controls-right').hidden = false;
     el('hp-panel').hidden = false;
+    drawUnitPortrait(el('hud-cmd-canvas'), st.commander, 36);
     battleCtrl.joinBattle(st.commander, fresh.squad);
     showBattleBanner('指挥官已进入血管！沿薄壁窄缝突入接管战局！', 'good');
   });
@@ -1014,7 +1364,12 @@ window.BodyStrategy.start(function () {
     var m = lastLaunchConfig.mode || st.mode;
     var targetOrg = m === 'story' ? st.selectedOrgan : (lastLaunchConfig.organId || st.selectedOrgan);
     var cfg = S.getLaunchConfig(targetOrg, { forceMode: m });
-    if (m === 'free' && cfg.eventUid && cfg.difficulty === 'high') {
+    if (m === 'free' && cfg.locked) {
+      switchView('strategy');
+      renderStrategyUI();
+      return;
+    }
+    if (m === 'free' && (cfg.eventUid || cfg.organStatus !== 'normal') && (cfg.difficulty === 'high' || cfg.difficulty === 'extreme')) {
       switchView('strategy');
       openDispatchModal(cfg.organId, false);
       return;

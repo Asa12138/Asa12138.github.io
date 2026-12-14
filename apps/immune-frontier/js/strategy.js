@@ -26,10 +26,12 @@
   function uid(prefix) { return prefix + '-' + Date.now().toString(36) + '-' + (++uidCounter).toString(36); }
 
   function freshState() {
-    var tissueIntegrity = {}, organHealth = {}, garrisons = {}, organCaps = {};
+    var tissueIntegrity = {}, organHealth = {}, organStatus = {}, emergencyHealth = {}, garrisons = {}, organCaps = {};
     organIds.forEach(function (id) {
       tissueIntegrity[id] = 100;
       organHealth[id] = id === 'skin' ? 92 : 100;
+      organStatus[id] = 'normal';
+      emergencyHealth[id] = 100;
       garrisons[id] = [];
       organCaps[id] = data.organs[id].baseCap;
     });
@@ -38,8 +40,9 @@
       mode: 'story', commander: 'macrophage', xp: 65, dayHours: 8, spawnClock: 0,
       storyCleared: 0, selectedOrgan: 'skin',
       storyTrack: 'normal', storyProgress: { normal: 0, dark: 0 }, selectedChapterId: 'n1_1',
-      zoomRegion: null, bodyState: 'normal', bodyStateTimer: 0, reputation: 0,
-      tissueIntegrity: tissueIntegrity, organHealth: organHealth, organCaps: organCaps, garrisons: garrisons,
+      zoomRegion: null, bodyState: 'normal', bodyStateTimer: 0, reputation: 0, bCellCapBonus: 0,
+      tissueIntegrity: tissueIntegrity, organHealth: organHealth, organStatus: organStatus,
+      emergencyHealth: emergencyHealth, organCaps: organCaps, garrisons: garrisons,
       squad: [
         { uid: 'starter-neutrophil', type: 'neutrophil', level: 1 },
         { uid: 'starter-macrophage', type: 'macrophage', level: 1 }
@@ -76,6 +79,7 @@
     if (known(data.bodyStates, raw.bodyState)) next.bodyState = raw.bodyState;
     next.bodyStateTimer = clamp(number(raw.bodyStateTimer, 0), 0, BODY_STATE_INTERVAL);
     next.reputation = Math.max(0, Math.floor(number(raw.reputation, 0)));
+    next.bCellCapBonus = clamp(Math.floor(number(raw.bCellCapBonus, 0)), 0, 2);
     if (known(data.storyTracks, raw.storyTrack)) next.storyTrack = raw.storyTrack;
     Object.keys(data.storyTracks).forEach(function (track) {
       var legacy = track === 'normal' ? number(raw.storyCleared, 0) : 0;
@@ -90,7 +94,12 @@
     if (Array.isArray(raw.squad)) next.squad = restoreUnits(raw.squad, 5);
     else next.squad.forEach(function (unit) { usedIds.add(unit.uid); });
     organIds.forEach(function (id) {
-      next.organHealth[id] = clamp(number(raw.organHealth && raw.organHealth[id], next.organHealth[id]), 20, 100);
+      next.organHealth[id] = clamp(number(raw.organHealth && raw.organHealth[id], next.organHealth[id]), 0, 100);
+      var rawStatus = raw.organStatus && raw.organStatus[id];
+      next.organStatus[id] = (rawStatus === 'infected' || rawStatus === 'severe') ? rawStatus : 'normal';
+      if (next.organHealth[id] <= 0 && next.organStatus[id] === 'normal') next.organStatus[id] = 'infected';
+      next.emergencyHealth[id] = clamp(number(raw.emergencyHealth && raw.emergencyHealth[id], 100), 0, 100);
+      if (next.organStatus[id] === 'infected' && next.emergencyHealth[id] <= 0) next.organStatus[id] = 'severe';
       var organ = data.organs[id];
       next.organCaps[id] = clamp(Math.floor(number(raw.organCaps && raw.organCaps[id], organ.baseCap)), organ.baseCap, organ.maxCap);
       next.tissueIntegrity[id] = clamp(number(raw.tissueIntegrity && raw.tissueIntegrity[id], 100), 0, 100);
@@ -98,11 +107,16 @@
     });
     if (Array.isArray(raw.freeEvents)) {
       raw.freeEvents.forEach(function (event) {
-        if (!event || !event.uid || fieldIds.indexOf(event.organ) < 0 || next.freeEvents.length >= 3) return;
+        if (!event || !event.uid || fieldIds.indexOf(event.organ) < 0 || next.freeEvents.length >= 6) return;
         if (next.freeEvents.some(function (other) { return other.organ === event.organ || other.uid === event.uid; })) return;
         var template = data.freeEvents.find(function (item) { return item.id === event.templateId; });
         if (!template) return;
         var restored = makeEvent(template, event.organ, clamp(number(event.spread, 30), 0, 100), event.uid);
+        if (next.organStatus[event.organ] !== 'normal' || event.difficulty === 'extreme') {
+          restored.difficulty = 'extreme';
+          restored.severity = 4;
+          restored.xp = Math.max(restored.xp, next.organStatus[event.organ] === 'severe' ? 320 : 260);
+        }
         restored.autoFighting = next.garrisons[event.organ].length > 0;
         next.freeEvents.push(restored);
       });
@@ -160,7 +174,121 @@
   }
 
   function adjustHealth(id, amount) {
-    state.organHealth[id] = clamp(state.organHealth[id] + amount, 20, 100);
+    state.organHealth[id] = clamp(state.organHealth[id] + amount, 0, 100);
+  }
+
+  // 1.3 E: Health drain rate per second based on infection/spread %
+  // 50%+ -> -1 / 2s (0.5/s); 70%+ -> -1 / 1s (1/s); 90%+ -> -2 / 1s (2/s); 100% -> -5 / 2s (2.5/s)
+  function healthDrainRate(spread) {
+    if (spread >= 100) return 2.5;
+    if (spread >= 90) return 2.0;
+    if (spread >= 70) return 1.0;
+    if (spread >= 50) return 0.5;
+    return 0;
+  }
+
+  function getOrganStatus(organId) {
+    init();
+    return (state.organStatus && state.organStatus[organId]) || 'normal';
+  }
+
+  function getOrganDisplayName(organId) {
+    var organ = data.organs[organId];
+    if (!organ) return '';
+    var st = getOrganStatus(organId);
+    if (st === 'severe') return organ.short + ' · 严重感染区';
+    if (st === 'infected') return organ.short + ' · 感染区';
+    return organ.short;
+  }
+
+  // 1.3 D: Infected neighbor adds +0.5 difficulty tier; Severe neighbor adds +1.0 difficulty tier
+  function getNeighborThreatBonus(organId) {
+    init();
+    var organ = data.organs[organId];
+    if (!organ || !organ.neighbors) return 0;
+    var bonus = 0;
+    organ.neighbors.forEach(function (nid) {
+      var st = state.organStatus[nid];
+      if (st === 'severe') bonus += 1.0;
+      else if (st === 'infected') bonus += 0.5;
+    });
+    return Math.min(2.0, Math.round(bonus * 10) / 10);
+  }
+
+  // 1.3 D: Must clear all neighboring organs before challenging a Severe Infected Zone (skip other severe neighbors to avoid mutual deadlock)
+  function getSevereBlockers(organId) {
+    init();
+    if (state.organStatus[organId] !== 'severe') return [];
+    var organ = data.organs[organId];
+    if (!organ || !organ.neighbors) return [];
+    return organ.neighbors.filter(function (nid) {
+      return !data.organs[nid].hq && !!eventAt(nid) && state.organStatus[nid] !== 'severe';
+    });
+  }
+
+  // 1.3 C: Base B-cell carry limit (low=1 fixed, mid=2 fixed, high=3+bonus, extreme=4+bonus)
+  function getBCellLimit(difficulty) {
+    init();
+    var tier = data.difficultyTiers[difficulty] || data.difficultyTiers.mid;
+    return tier.bCellsFixed ? tier.bCells : tier.bCells + (state.bCellCapBonus || 0);
+  }
+
+  function upgradeBCellCap() {
+    init();
+    var bonus = state.bCellCapBonus || 0;
+    if (bonus >= 2) return failure('B 细胞携带上限已满级');
+    var cost = bonus === 0 ? 120 : 200;
+    if (state.xp < cost) return failure('经验不足');
+    state.xp -= cost;
+    state.bCellCapBonus = bonus + 1;
+    log('高/超高难度 B 细胞携带上限提升至 ' + (3 + state.bCellCapBonus) + ' / ' + (4 + state.bCellCapBonus) + ' 个');
+    save();
+    return { ok: true, reason: '', bonus: state.bCellCapBonus, cost: cost };
+  }
+
+  function ensureOrganEvent(organId, difficulty) {
+    var existing = eventAt(organId);
+    if (existing) return existing;
+    var choices = data.freeEvents.filter(function (t) { return t.organ === organId; });
+    var template = choices[0] || data.freeEvents[0];
+    var created = makeEvent(template, organId, 100);
+    if (difficulty) created.difficulty = difficulty;
+    created.autoFighting = state.garrisons[organId].length > 0;
+    state.freeEvents.push(created);
+    return created;
+  }
+
+  function enterInfectedZone(organId, event) {
+    state.organHealth[organId] = 0;
+    state.organStatus[organId] = 'infected';
+    state.emergencyHealth[organId] = 100;
+    var ev = event || ensureOrganEvent(organId, 'extreme');
+    ev.difficulty = 'extreme';
+    ev.severity = 4;
+    ev.spread = 100;
+    ev.xp = Math.max(ev.xp || 0, 260);
+    ev.kind = '感染区 · 超高难度';
+    log(data.organs[organId].short + '健康度归零，更名为【感染区】（超高难度）！周边难度 +0.5 档，进驻免疫细胞全属性 +5%');
+  }
+
+  function enterSevereZone(organId, event) {
+    state.emergencyHealth[organId] = 0;
+    state.organStatus[organId] = 'severe';
+    var ev = event || ensureOrganEvent(organId, 'extreme');
+    ev.difficulty = 'extreme';
+    ev.severity = 4;
+    ev.spread = 100;
+    ev.xp = Math.max(ev.xp || 0, 320);
+    ev.kind = '严重感染区 · 超高难度';
+    log(data.organs[organId].short + '紧急健康度归零，恶化为【严重感染区】！周边难度 +1 档，须先清扫周边病原！');
+    var neighbors = (data.organs[organId].neighbors || []).filter(function (id) {
+      return fieldIds.indexOf(id) >= 0;
+    });
+    var hasDirtyNeighbor = neighbors.some(function (id) { return !!eventAt(id); });
+    if (!hasDirtyNeighbor && neighbors.length) {
+      var pick = neighbors[Math.floor(Math.random() * neighbors.length)];
+      spawnEvent(pick, ev, null, true);
+    }
   }
 
   function copyWaves(waves) {
@@ -181,8 +309,9 @@
     return state.freeEvents.find(function (event) { return event.organ === organ; });
   }
 
-  function spawnEvent(organ, parent, templateId) {
-    if (state.freeEvents.length >= 3) return false;
+  function spawnEvent(organ, parent, templateId, allowOverflow) {
+    var limit = allowOverflow ? 6 : 3;
+    if (state.freeEvents.length >= limit) return false;
     var choices = data.freeEvents.filter(function (template) {
       if (templateId) return template.id === templateId && template.organ === organ;
       return organ ? template.organ === organ : !eventAt(template.organ);
@@ -195,6 +324,34 @@
     var target = data.organs[event.organ].short;
     log(parent ? data.organs[parent.organ].short + '的感染已蔓延至' + target : target + '出现告警：' + event.title);
     return true;
+  }
+
+  // 1.1 L: Pathogen entered the blood vessel in battle and migrated to a neighboring organ
+  function onPathogenTransfer(organId) {
+    init();
+    if (state.mode !== 'free' || !known(data.organs, organId)) return null;
+    var neighbors = (data.organs[organId].neighbors || []).filter(function (id) {
+      return fieldIds.indexOf(id) >= 0;
+    });
+    if (!neighbors.length) return null;
+    var quiet = neighbors.filter(function (id) { return !eventAt(id); });
+    var targetId;
+    if (quiet.length && state.freeEvents.length < 4) {
+      targetId = quiet[Math.floor(Math.random() * quiet.length)];
+      spawnEvent(targetId, { organ: organId }, null, true);
+    } else {
+      var active = neighbors.filter(function (id) { return !!eventAt(id); });
+      targetId = active.length ? active[Math.floor(Math.random() * active.length)] : neighbors[0];
+      var ev = eventAt(targetId);
+      if (ev) {
+        ev.spread = Math.min(100, ev.spread + 10);
+        log(data.organs[organId].short + '的病原体经血管流向' + data.organs[targetId].short + '（感染加剧）');
+      } else if (spawnEvent(targetId, { organ: organId }, null, true)) {
+        // spawned
+      }
+    }
+    save();
+    return data.organs[targetId] ? data.organs[targetId].short : null;
   }
 
   function startSpecial(id) {
@@ -402,13 +559,15 @@
   }
 
   function suppressThreshold(event) {
+    if (event.difficulty === 'extreme' || state.organStatus[event.organ] !== 'normal') return 9999;
     return event.severity === 1 ? 18 : event.severity * 28;
   }
 
   function freeDeployment(squad, garrison, organ, difficulty, manualSquad, roam) {
     var local = squad.concat(garrison);
-    if (difficulty === 'high' && Array.isArray(manualSquad)) {
-      return manualSquad.map(function (unit) { return Object.assign({}, unit); });
+    var tierCap = (data.difficultyTiers[difficulty] || data.difficultyTiers.high).maxSquad;
+    if ((difficulty === 'high' || difficulty === 'extreme') && Array.isArray(manualSquad)) {
+      return manualSquad.slice(0, tierCap).map(function (unit) { return Object.assign({}, unit); });
     }
     if (roam) return local;
     if (difficulty === 'low') {
@@ -426,7 +585,7 @@
     var helpers = organ.neighbors.reduce(function (units, id) {
       return units.concat(deploy(state.garrisons[id], 'neighbor'));
     }, []);
-    return local.concat(helpers.slice(0, 2)).slice(0, data.difficultyTiers.high.maxSquad);
+    return local.concat(helpers.slice(0, difficulty === 'extreme' ? 4 : 2)).slice(0, tierCap);
   }
 
   function getLaunchConfig(organId, opts) {
@@ -471,7 +630,10 @@
         waves: copyWaves(mission.waves), boss: mission.boss, xpReward: reward,
         brief: noChapterHere ? '当前剧情线未包含该器官，点击下方按钮可一键跳转至当前可打章节「' + activeNext.title + '」（自由模式下可随时自由进入各个防区）。' : mission.brief,
         objectives: mission.objectives,
-        difficulty: mission.difficulty || 'high', introText: (mission.introText || []).slice(),
+        difficulty: mission.difficulty || 'high',
+        bCellLimit: getBCellLimit(mission.difficulty || 'high'),
+        organStatus: 'normal', emergencyBoost: false, neighborThreat: 0,
+        introText: (mission.introText || []).slice(),
         darkParasite: !!mission.darkParasite, terminalMode: !!mission.terminalMode,
         initialLatentCells: mission.initialLatentCells || 0,
         replay: replay,
@@ -487,26 +649,51 @@
     }
     var redirectHq = !!data.organs[organId].hq && !config.roam;
     if (redirectHq) organId = (state.freeEvents[0] && state.freeEvents[0].organ) || nextMission().organ;
-    var event = config.roam ? null : eventAt(organId);
+    var organStatus = getOrganStatus(organId);
+    var isCrisis = organStatus === 'infected' || organStatus === 'severe';
+    var event = config.roam ? null : (eventAt(organId) || (isCrisis ? ensureOrganEvent(organId, 'extreme') : null));
     var organ = data.organs[organId];
     var routine = data.freeEvents.find(function (entry) { return entry.organ === organId && entry.waves.length; });
     var power = getGarrisonPower(organId);
     var needPower = event ? suppressThreshold(event) : 0;
-    var difficulty = (event && event.difficulty) || (routine && routine.difficulty) || config.difficulty;
+    var difficulty = isCrisis ? 'extreme' : ((event && event.difficulty) || (routine && routine.difficulty) || config.difficulty);
+    var neighborThreat = getNeighborThreatBonus(organId);
+    var blockers = config.roam ? [] : getSevereBlockers(organId);
+    var locked = blockers.length > 0;
+    var lockedReason = locked
+      ? '须先清扫周边区域的病原：' + blockers.map(function (bid) { return data.organs[bid].short; }).join('、')
+      : '';
     var garrison = deploy(state.garrisons[organId], 'garrison');
+    var baseWaves = event ? copyWaves(event.waves) : config.roam || !routine ? [] : routine.waves.slice(0, 2).map(function (wave) {
+      return { kind: wave.kind, count: Math.max(2, Math.round(wave.count / 2)) };
+    });
+    if (isCrisis && !baseWaves.length && routine) {
+      baseWaves = copyWaves(routine.waves);
+    }
     return Object.assign(config, {
       eventUid: event ? event.uid : null, organId: organId, terrain: organ.terrain, difficulty: difficulty,
-      initialLatentCells: event ? event.initialLatentCells : 0,
+      organStatus: organStatus,
+      emergencyHealth: state.emergencyHealth[organId],
+      emergencyBoost: isCrisis,
+      neighborThreat: neighborThreat,
+      bCellLimit: getBCellLimit(difficulty),
+      maxSquad: (data.difficultyTiers[difficulty] || data.difficultyTiers.mid).maxSquad,
+      initialInfectedRatio: isCrisis ? (1 / 3) : 0,
+      bossCount: isCrisis ? 2 : (event && event.boss ? 1 : 0),
+      initialLatentCells: (event ? event.initialLatentCells : 0) + (!isCrisis && neighborThreat >= 1 ? 1 : 0),
       eventType: event ? event.eventType : 'infection', repairSeconds: event ? event.repairSeconds : 0,
-      title: event ? event.title : organ.short + (config.roam ? ' · 自由探索' : ' · 常规巡逻'),
-      kicker: event ? event.kind : '日常巡防',
-      brief: event ? event.desc : config.roam ? '沿局部血流探索组织与血管。' : '沿局部血流巡查，协同驻防细胞清除散在目标。',
-      waves: event ? copyWaves(event.waves) : config.roam || !routine ? [] : routine.waves.slice(0, 2).map(function (wave) {
-        return { kind: wave.kind, count: Math.max(2, Math.round(wave.count / 2)) };
-      }),
-      boss: event ? event.boss : null, xpReward: event ? event.xp : config.roam ? 0 : 45,
+      title: isCrisis
+        ? (organ.short + (organStatus === 'severe' ? ' · 严重感染区收复战' : ' · 感染区紧急防卫'))
+        : (event ? event.title : organ.short + (config.roam ? ' · 自由探索' : ' · 常规巡逻')),
+      kicker: isCrisis ? (organStatus === 'severe' ? '严重感染区 · 超高难度' : '感染区 · 超高难度') : (event ? event.kind : '日常巡防'),
+      brief: isCrisis
+        ? '区域已被病原彻底占领（超高难度）！开局约 1/3 细胞感染且多首领压境。所有进驻免疫细胞全属性 +5%，可手动调兵 12 人！'
+        : (event ? event.desc : config.roam ? '沿局部血流探索组织与血管。' : '沿局部血流巡查，协同驻防细胞清除散在目标。'),
+      waves: baseWaves,
+      boss: event ? event.boss : (isCrisis ? 'boss' : null),
+      xpReward: event ? event.xp : config.roam ? 0 : 45,
       squad: freeDeployment(squad, garrison, organ, difficulty, opts.manualSquad, config.roam), garrison: garrison,
-      locked: false, lockedReason: '', isRedirect: redirectHq,
+      locked: locked, lockedReason: lockedReason, severeBlockers: blockers, isRedirect: redirectHq,
       garrisonPower: power, suppressThreshold: needPower
     });
   }
@@ -529,7 +716,7 @@
       }
     }
     organIds.forEach(function (id) {
-      if (id === lockedOrganId || eventAt(id)) return;
+      if (id === lockedOrganId || eventAt(id) || state.organStatus[id] !== 'normal') return;
       adjustHealth(id, dt * 0.45);
       if (known(state.tissueIntegrity, id)) state.tissueIntegrity[id] = Math.min(100, state.tissueIntegrity[id] + dt * 1.6);
     });
@@ -537,9 +724,11 @@
       // Never auto-clear or mutate the organ the player is actively fighting inside!
       if (lockedOrganId && event.organ === lockedOrganId) return;
       var power = getGarrisonPower(event.organ);
+      var status = state.organStatus[event.organ] || 'normal';
       if (event.autoFighting !== (power > 0)) eventsChanged = true;
       event.autoFighting = power > 0;
-      if (power >= suppressThreshold(event)) {
+
+      if (status === 'normal' && power >= suppressThreshold(event)) {
         event.spread = Math.max(0, event.spread - dt * (4 + power * 0.08));
         if (event.spread === 0) {
           state.freeEvents.splice(state.freeEvents.indexOf(event), 1);
@@ -552,16 +741,45 @@
         }
         return;
       }
-      var rate = (data.difficultyTiers[event.difficulty] || data.difficultyTiers.mid).spreadRate * event.severity * Math.max(0.35, 1 - power / (event.severity * 36));
-      var timeAboveThreshold = dt - clamp((75 - event.spread) / rate, 0, dt);
+
+      var neighborThreat = getNeighborThreatBonus(event.organ);
+      var rate = (data.difficultyTiers[event.difficulty] || data.difficultyTiers.mid).spreadRate *
+        Math.min(3, event.severity) * (1 + neighborThreat * 0.25) *
+        Math.max(0.35, 1 - power / (Math.max(1, event.severity) * 36));
       event.spread = Math.min(100, event.spread + dt * rate);
-      if (timeAboveThreshold > 0) adjustHealth(event.organ, -timeAboveThreshold * 0.26 * event.severity);
+
+      // 1.3 E: Tiered health drain (50%: 0.5/s, 70%: 1/s, 90%: 2/s, 100%: 2.5/s)
+      var drain = healthDrainRate(event.spread);
+      if (status === 'normal') {
+        if (drain > 0) {
+          adjustHealth(event.organ, -drain * dt);
+          if (state.organHealth[event.organ] <= 0) {
+            enterInfectedZone(event.organ, event);
+            eventsChanged = true;
+            return;
+          }
+        }
+      } else if (status === 'infected') {
+        var garrisonSlow = Math.max(0.45, 1 - power / 150);
+        if (drain > 0) {
+          state.emergencyHealth[event.organ] = clamp(state.emergencyHealth[event.organ] - drain * dt * garrisonSlow, 0, 100);
+          if (state.emergencyHealth[event.organ] <= 0) {
+            enterSevereZone(event.organ, event);
+            eventsChanged = true;
+            return;
+          }
+        }
+      }
+
       if (event.spread >= 95 && state.freeEvents.length < 3) {
         var neighbors = data.organs[event.organ].neighbors.filter(function (id) {
           return fieldIds.indexOf(id) >= 0 && id !== lockedOrganId && !eventAt(id);
         });
         var neighbor = neighbors[Math.floor(Math.random() * neighbors.length)];
-        if (neighbor && spawnEvent(neighbor, event)) { event.spread = 60; eventsChanged = true; }
+        if (neighbor && spawnEvent(neighbor, event)) {
+          if (status === 'normal') event.spread = 60;
+          eventsChanged = true;
+        }
       }
     });
     state.spawnClock = (state.spawnClock || 0) + dt;
@@ -619,7 +837,29 @@
     state.xp += award;
     if (result.won && award > 0) state.reputation += 1;
     result.xpEarned = award;
-    if (known(data.organs, organId)) adjustHealth(organId, result.won ? 18 : -10);
+    if (known(data.organs, organId)) {
+      var prevStatus = state.organStatus[organId] || 'normal';
+      if (result.won) {
+        if (prevStatus !== 'normal') {
+          state.organStatus[organId] = 'normal';
+          state.organHealth[organId] = Math.max(state.organHealth[organId], 45);
+          state.emergencyHealth[organId] = 100;
+          log(data.organs[organId].short + '已收复净化，脱离危机状态！');
+        } else {
+          adjustHealth(organId, 18);
+        }
+      } else if (mode === 'free') {
+        if (prevStatus === 'normal') {
+          adjustHealth(organId, -10);
+          if (state.organHealth[organId] <= 0) enterInfectedZone(organId, eventAt(organId));
+        } else if (prevStatus === 'infected') {
+          state.emergencyHealth[organId] = clamp(state.emergencyHealth[organId] - 20, 0, 100);
+          if (state.emergencyHealth[organId] <= 0) enterSevereZone(organId, eventAt(organId));
+        }
+      } else {
+        adjustHealth(organId, -10);
+      }
+    }
     if (!result.retreated && known(state.tissueIntegrity, organId) && Number.isFinite(result.tissueIntegrityPct)) {
       state.tissueIntegrity[organId] = clamp(state.tissueIntegrity[organId] * (clamp(result.tissueIntegrityPct, 0, 100) / 100), 15, 100);
     }
@@ -666,14 +906,94 @@
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width || 1; ctx.stroke(); }
   }
 
-  function bodySilhouette(ctx) {
-    var tint = ctx.createLinearGradient(185, 128, 592, 450);
-    tint.addColorStop(0, 'rgba(74,192,203,.20)');
-    tint.addColorStop(0.5, 'rgba(105,179,193,.23)');
-    tint.addColorStop(1, 'rgba(208,91,119,.24)');
+  function drawOrganEmblem(ctx, id, x, y, color) {
+    ctx.save();
+    ctx.translate(x, y - 4);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color + '36';
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    if (id === 'heart') {
+      ctx.moveTo(0, 6);
+      ctx.bezierCurveTo(-9, 1, -10, -7, -4, -7);
+      ctx.bezierCurveTo(-1, -7, 0, -4, 0, -4);
+      ctx.bezierCurveTo(0, -4, 1, -7, 4, -7);
+      ctx.bezierCurveTo(10, -7, 9, 1, 0, 6);
+      ctx.fill(); ctx.stroke();
+    } else if (id === 'lung') {
+      ctx.moveTo(-2, -7); ctx.bezierCurveTo(-9, -6, -10, 4, -5, 6); ctx.bezierCurveTo(-2, 6, -1, 1, -2, -7);
+      ctx.moveTo(2, -7); ctx.bezierCurveTo(9, -6, 10, 4, 5, 6); ctx.bezierCurveTo(2, 6, 1, 1, 2, -7);
+      ctx.fill(); ctx.stroke();
+    } else if (id === 'trachea') {
+      ctx.moveTo(-3, -7); ctx.lineTo(-3, 3); ctx.lineTo(-7, 7);
+      ctx.moveTo(3, -7); ctx.lineTo(3, 3); ctx.lineTo(7, 7);
+      ctx.moveTo(-3, -4); ctx.lineTo(3, -4); ctx.moveTo(-3, -1); ctx.lineTo(3, -1); ctx.moveTo(-3, 2); ctx.lineTo(3, 2);
+      ctx.stroke();
+    } else if (id === 'liver') {
+      ctx.moveTo(-8, 1); ctx.bezierCurveTo(-7, -6, 5, -7, 9, -2); ctx.bezierCurveTo(6, 3, -2, 5, -8, 1);
+      ctx.fill(); ctx.stroke();
+    } else if (id === 'stomach') {
+      ctx.moveTo(-2, -7); ctx.bezierCurveTo(7, -6, 9, 5, 1, 6); ctx.bezierCurveTo(-7, 7, -8, -1, -2, -2);
+      ctx.fill(); ctx.stroke();
+    } else if (id === 'kidney') {
+      ctx.moveTo(-2, -6); ctx.bezierCurveTo(-9, -6, -9, 6, -2, 6); ctx.bezierCurveTo(3, 6, 4, 2, 1, 0); ctx.bezierCurveTo(4, -2, 3, -6, -2, -6);
+      ctx.fill(); ctx.stroke();
+    } else if (id === 'gut') {
+      ctx.moveTo(-7, -4); ctx.bezierCurveTo(-7, -7, 7, -7, 7, -3); ctx.bezierCurveTo(7, 0, -7, 0, -7, 3); ctx.bezierCurveTo(-7, 6, 7, 6, 7, 4);
+      ctx.stroke();
+    } else if (id === 'muscle') {
+      ctx.moveTo(-8, 4); ctx.quadraticCurveTo(0, -6, 8, -4); ctx.quadraticCurveTo(0, 6, -8, 4);
+      ctx.fill(); ctx.stroke();
+    } else if (id === 'skin') {
+      ctx.moveTo(-8, -3); ctx.quadraticCurveTo(-4, -6, 0, -3); ctx.quadraticCurveTo(4, 0, 8, -3);
+      ctx.moveTo(-8, 2); ctx.quadraticCurveTo(-4, -1, 0, 2); ctx.quadraticCurveTo(4, 5, 8, 2);
+      ctx.stroke();
+    } else if (id === 'marrow') {
+      for (var k = 0; k < 6; k++) {
+        var a = k * TAU / 6 - Math.PI / 6;
+        if (k === 0) ctx.moveTo(Math.cos(a) * 7, Math.sin(a) * 7);
+        else ctx.lineTo(Math.cos(a) * 7, Math.sin(a) * 7);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      circle(ctx, 0, 0, 2.3, color);
+    } else {
+      ctx.moveTo(-8, 3); ctx.quadraticCurveTo(-1, 3, 2, -2); ctx.lineTo(7, -6);
+      ctx.moveTo(-1, 2); ctx.lineTo(7, 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function bodySilhouette(ctx, time) {
+    var beat = 0.5 + 0.5 * Math.sin((time || 0) * 3.8);
+    // Volumetric internal organ warmth aura behind silhouette
+    var chestAura = ctx.createRadialGradient(392, 188, 6, 392, 188, 92);
+    chestAura.addColorStop(0, 'rgba(92, 224, 232, 0.24)');
+    chestAura.addColorStop(0.55, 'rgba(54, 148, 178, 0.08)');
+    chestAura.addColorStop(1, 'rgba(54, 148, 178, 0)');
+    circle(ctx, 392, 188, 92, chestAura);
+
+    var heartAura = ctx.createRadialGradient(432, 196, 4, 432, 196, 38 + beat * 8);
+    heartAura.addColorStop(0, 'rgba(255, 88, 134, ' + (0.28 + beat * 0.16) + ')');
+    heartAura.addColorStop(1, 'rgba(255, 88, 134, 0)');
+    circle(ctx, 432, 196, 38 + beat * 8, heartAura);
+
+    var abdAura = ctx.createRadialGradient(392, 330, 8, 392, 330, 96);
+    abdAura.addColorStop(0, 'rgba(130, 226, 178, 0.18)');
+    abdAura.addColorStop(1, 'rgba(130, 226, 178, 0)');
+    circle(ctx, 392, 330, 96, abdAura);
+
+    var tint = ctx.createLinearGradient(185, 60, 592, 480);
+    tint.addColorStop(0, 'rgba(84,218,226,.24)');
+    tint.addColorStop(0.45, 'rgba(92,168,208,.22)');
+    tint.addColorStop(1, 'rgba(218,86,126,.25)');
     ctx.fillStyle = tint;
-    ctx.strokeStyle = 'rgba(162,222,224,.26)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(154,238,236,.44)';
+    ctx.lineWidth = 1.8;
+    ctx.shadowColor = 'rgba(94, 242, 214, 0.28)';
+    ctx.shadowBlur = 14;
     ctx.beginPath();
     ctx.moveTo(367, 117);
     ctx.bezierCurveTo(345, 106, 337, 80, 350, 59);
@@ -703,10 +1023,12 @@
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
     ctx.save();
     ctx.clip();
-    ctx.strokeStyle = 'rgba(181,213,226,.17)';
+    // Subtle bioluminescent ribcage & spine
+    ctx.strokeStyle = 'rgba(176,232,242,.24)';
     ctx.lineWidth = 2;
     for (var i = 0; i < 6; i++) {
       var y = 159 + i * 17;
@@ -717,11 +1039,15 @@
       ctx.bezierCurveTo(442, y - 29, 470, y + 12, 403, y + 25);
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(177,223,223,.20)';
+    ctx.strokeStyle = 'rgba(160,240,236,.32)';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(389, 119);
-    ctx.bezierCurveTo(380, 193, 396, 246, 394, 316);
+    ctx.bezierCurveTo(382, 193, 396, 246, 393, 322);
     ctx.stroke();
+    for (var v = 0; v < 9; v++) {
+      circle(ctx, 389 + Math.sin(v * 0.7) * 2.5, 135 + v * 21, 2.2, 'rgba(195,250,248,0.42)');
+    }
     ctx.restore();
   }
 
@@ -765,26 +1091,51 @@
     var x = organ.zx, y = organ.zy;
     var selected = state.selectedOrgan === organ.id;
     var event = state.mode === 'free' ? eventAt(organ.id) : null;
-    var warning = event || (mission && mission.organ === organ.id);
+    var status = state.mode === 'free' ? (state.organStatus[organ.id] || 'normal') : 'normal';
+    var threat = state.mode === 'free' ? getNeighborThreatBonus(organ.id) : 0;
+    var blockers = state.mode === 'free' ? getSevereBlockers(organ.id) : [];
+    var warning = event || status !== 'normal' || (mission && mission.organ === organ.id);
     var pulse = 0.5 + 0.5 * Math.sin(time * 4.5);
     var radius = organ.hq ? 24 : 21;
     var glow = ctx.createRadialGradient(x, y, 0, x, y, radius + 27);
-    glow.addColorStop(0, organ.color + '87');
-    glow.addColorStop(0.6, organ.color + '39');
-    glow.addColorStop(1, organ.color + '00');
+    var ringColor = status === 'severe' ? '#ff2a78' : status === 'infected' ? '#ff5964' : organ.color;
+    glow.addColorStop(0, ringColor + '87');
+    glow.addColorStop(0.6, ringColor + '39');
+    glow.addColorStop(1, ringColor + '00');
     circle(ctx, x, y, radius + 27, glow);
     if (organ.hq) circle(ctx, x, y, radius + 7 + pulse * 8, null, '#ffd16655');
-    if (warning) circle(ctx, x, y, radius + 9 + pulse * 7, null, 'rgba(255,84,119,' + (0.35 + pulse * 0.5) + ')', 2);
+    if (warning) circle(ctx, x, y, radius + 9 + pulse * 7, null,
+      status === 'severe' ? 'rgba(255,42,120,' + (0.48 + pulse * 0.5) + ')' : 'rgba(255,84,119,' + (0.35 + pulse * 0.5) + ')',
+      status !== 'normal' ? 2.6 : 2);
     if (selected || hovered) {
-      circle(ctx, x, y, radius + 8, null, selected ? '#bfffee' : '#ffffff99', selected ? 2 : 1.4);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(time * 0.9);
+      ctx.setLineDash([7, 5]);
+      circle(ctx, 0, 0, radius + 11, null, selected ? '#8effeb' : '#ffffffaa', selected ? 2.2 : 1.5);
+      ctx.restore();
     }
-    circle(ctx, x, y, radius, '#101f32', organ.color, 1.4);
-    circle(ctx, x, y, radius - 5, null, '#ffffff22');
+    var nodeFill = ctx.createRadialGradient(x - 6, y - 7, 2, x, y, radius);
+    if (status === 'severe') { nodeFill.addColorStop(0, '#5a1638'); nodeFill.addColorStop(1, '#240717'); }
+    else if (status === 'infected') { nodeFill.addColorStop(0, '#5a2232'); nodeFill.addColorStop(1, '#240c16'); }
+    else { nodeFill.addColorStop(0, '#1c3954'); nodeFill.addColorStop(1, '#0b1829'); }
+    circle(ctx, x, y, radius, nodeFill, ringColor, 2);
+    // Subtle glass specular arc on top of lens
     ctx.beginPath();
-    ctx.arc(x, y, radius + 3, -Math.PI / 2, -Math.PI / 2 + TAU * state.organHealth[organ.id] / 100);
-    ctx.strokeStyle = state.organHealth[organ.id] < 50 ? '#ff8294' : '#8bf1d6';
-    ctx.lineWidth = 2.6;
+    ctx.arc(x, y, radius - 3, -Math.PI * 0.85, -Math.PI * 0.15);
+    ctx.strokeStyle = 'rgba(230, 255, 252, 0.34)';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
+    drawOrganEmblem(ctx, organ.id, x, y, status === 'severe' ? '#ff9cc8' : status === 'infected' ? '#ffbe7d' : organ.color);
+    var hpArcPct = status === 'infected' ? (state.emergencyHealth[organ.id] / 100) :
+      status === 'severe' ? 0 : (state.organHealth[organ.id] / 100);
+    if (hpArcPct > 0) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 3.5, -Math.PI / 2, -Math.PI / 2 + TAU * hpArcPct);
+      ctx.strokeStyle = status === 'infected' ? '#ffae42' : state.organHealth[organ.id] < 50 ? '#ff8294' : '#7ef9da';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
     var integrity = state.tissueIntegrity[organ.id];
     if (integrity < 100) {
       ctx.beginPath();
@@ -795,48 +1146,62 @@
     }
     (state.garrisons[organ.id] || []).forEach(function (unit, index, list) {
       var angle = time * 0.9 + index * TAU / list.length;
-      circle(ctx, x + Math.cos(angle) * 29, y + Math.sin(angle) * 29,
-        2.8 + unit.level * 0.45, data.allyUnits[unit.type].color, '#182233');
+      circle(ctx, x + Math.cos(angle) * 30, y + Math.sin(angle) * 30,
+        3.1 + unit.level * 0.45, data.allyUnits[unit.type].color, '#121d2e', 1.2);
     });
-    ctx.fillStyle = organ.hq ? '#ffe0a6' : '#d4ebe9';
-    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.fillStyle = status === 'severe' ? '#ff8ec2' : status === 'infected' ? '#ffd080' : organ.hq ? '#ffe0a6' : '#dff7f4';
+    ctx.font = '700 9.5px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(Math.round(state.organHealth[organ.id]) + '%', x, y);
-    ctx.font = (selected ? '700' : '600') + ' 14px "PingFang SC", system-ui, sans-serif';
+    ctx.fillText(status === 'severe' ? '失守' : status === 'infected' ? ('急' + Math.round(state.emergencyHealth[organ.id]) + '%') : (Math.round(state.organHealth[organ.id]) + '%'), x, y + 11);
+    ctx.font = (selected ? '700' : '600') + ' 13.5px "PingFang SC", system-ui, sans-serif';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#101726';
     ctx.lineWidth = 4;
-    ctx.strokeText(organ.short, x, y + 38);
-    ctx.fillStyle = selected ? '#ecfff9' : '#d8e9ed';
-    ctx.fillText(organ.short, x, y + 38);
-    if (event) {
+    var labelText = status === 'severe' ? (organ.short + '·严重感染区') : status === 'infected' ? (organ.short + '·感染区') : organ.short;
+    ctx.strokeText(labelText, x, y + 38);
+    ctx.fillStyle = status === 'severe' ? '#ff9cc6' : status === 'infected' ? '#ffc299' : selected ? '#ecfff9' : '#d8e9ed';
+    ctx.fillText(labelText, x, y + 38);
+    if (status === 'infected') {
+      // Emergency Health Bar directly below infected zone node
+      ctx.fillStyle = '#3c1724';
+      ctx.fillRect(x - 28, y + 48, 56, 5);
+      ctx.fillStyle = '#ffae42';
+      ctx.fillRect(x - 28, y + 48, 56 * state.emergencyHealth[organ.id] / 100, 5);
+      drawAlert(ctx, x + radius + 11, y - 35, event && event.autoFighting, '感染区');
+    } else if (status === 'severe') {
+      drawAlert(ctx, x + radius + 11, y - 35, false, blockers.length ? '需清周边' : '严重感染');
+    } else if (event) {
       ctx.fillStyle = '#352134';
       ctx.fillRect(x - 24, y + 50, 48, 4);
       ctx.fillStyle = '#ff6b86';
       ctx.fillRect(x - 24, y + 50, 48 * event.spread / 100, 4);
       drawAlert(ctx, x + radius + 11, y - 35, event.autoFighting);
     }
+    if (threat > 0 && status === 'normal') {
+      drawAlert(ctx, x - radius - 78, y - 35, false, '+' + threat + '档');
+    }
     ctx.font = '600 11px "PingFang SC", system-ui, sans-serif';
-    ctx.fillStyle = '#c1d6e0';
+    ctx.fillStyle = blockers.length ? '#ff9bb4' : '#c1d6e0';
     ctx.textAlign = 'center';
-    ctx.fillText(event ? '点击观战 / 进入' : organ.hq ? '点击查看驻防' : '点击进入', x, y + 64);
+    ctx.fillText(blockers.length ? '先清扫周边区域' : event ? '点击观战 / 进入' : organ.hq ? '点击查看驻防' : '点击进入', x, y + 64);
   }
 
-  function drawAlert(ctx, x, y, fighting) {
+  function drawAlert(ctx, x, y, fighting, customLabel) {
     ctx.save();
-    ctx.font = '700 12px "PingFang SC", system-ui, sans-serif';
+    ctx.font = '700 11.5px "PingFang SC", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#5d2036';
-    ctx.strokeStyle = '#ff7793';
+    var text = customLabel || (fighting ? '交战中' : '感染告警');
+    ctx.fillStyle = customLabel === '严重感染' || customLabel === '需清周边' ? '#6b123a' : '#5d2036';
+    ctx.strokeStyle = customLabel === '感染区' ? '#ffae42' : '#ff7793';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(x, y, 68, 23, 6);
+    ctx.roundRect(x, y, 70, 23, 6);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#ffe0e7';
-    ctx.fillText(fighting ? '交战中' : '感染告警', x + 34, y + 12);
+    ctx.fillText(text, x + 35, y + 12);
     ctx.restore();
   }
 
@@ -846,29 +1211,42 @@
     var selected = data.organs[state.selectedOrgan].region === region.id;
     var pulse = 0.5 + 0.5 * Math.sin(time * 3.4 + x);
     var color = outbreaks.length ? '#ff7793' : region.color;
-    var glow = ctx.createRadialGradient(x, y, 5, x, y, r + 16);
-    glow.addColorStop(0, color + (hovered ? '51' : '31'));
-    glow.addColorStop(0.78, color + (hovered ? '3b' : '19'));
+    var glow = ctx.createRadialGradient(x, y, 5, x, y, r + 18);
+    glow.addColorStop(0, color + (hovered ? '55' : '32'));
+    glow.addColorStop(0.75, color + (hovered ? '38' : '16'));
     glow.addColorStop(1, color + '00');
-    circle(ctx, x, y, r + 16, glow);
-    circle(ctx, x, y, r, null, color + (hovered ? 'ef' : selected ? 'b8' : '75'), hovered ? 2.2 : 1.35);
+    circle(ctx, x, y, r + 18, glow);
+    circle(ctx, x, y, r, null, color + (hovered ? 'f4' : selected ? 'c2' : '7a'), hovered ? 2.4 : 1.5);
+    // Rotating bio-scanner dashed outer arc
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(time * (hovered ? 0.55 : 0.22) + x * 0.01);
+    ctx.setLineDash([12, 10]);
+    circle(ctx, 0, 0, r + 6, null, color + (hovered ? 'cc' : '46'), hovered ? 1.8 : 1.1);
+    ctx.restore();
     if (outbreaks.length) {
-      circle(ctx, x, y, r + 4 + pulse * 5, null, '#ff77934d');
+      circle(ctx, x, y, r + 4 + pulse * 6, null, '#ff6a8d68', 1.8);
       var badgeX = region.id === 'periphery' ? x - r - 18 : x + r + 12;
+      var hasSevere = region.organs.some(function (oid) { return state.organStatus[oid] === 'severe'; });
+      var hasInfected = region.organs.some(function (oid) { return state.organStatus[oid] === 'infected'; });
       drawAlert(ctx, badgeX, y + (region.id === 'chest' ? -30 : 23), outbreaks.some(function (event) {
         return event.autoFighting;
-      }));
+      }), hasSevere ? '严重感染' : hasInfected ? '感染区' : null);
     }
     ctx.save();
-    ctx.font = '700 16px "PingFang SC", system-ui, sans-serif';
+    ctx.font = '800 15.5px "PingFang SC", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.strokeStyle = '#121d2b';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 5;
-    ctx.strokeText(region.short, x, y + r - 13);
-    ctx.fillStyle = '#e8f8fc';
-    ctx.fillText(region.short, x, y + r - 13);
+    var pillW = Math.max(66, region.short.length * 16 + 18);
+    ctx.fillStyle = hovered ? 'rgba(20, 68, 82, 0.92)' : 'rgba(10, 22, 36, 0.84)';
+    ctx.strokeStyle = color + (hovered ? 'dd' : '88');
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(x - pillW * 0.5, y + r - 23, pillW, 22, 11);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#effcff';
+    ctx.fillText(region.short, x, y + r - 12);
     ctx.restore();
   }
 
@@ -1031,12 +1409,37 @@
     ctx.fillRect(0, 0, cssW, cssH);
 
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, offX * dpr, offY * dpr);
-    ctx.strokeStyle = 'rgba(110,190,200,.11)';
-    ctx.lineWidth = 0.8;
+    // Concentric bio-observatory radar rings + subtle crosshairs
+    ctx.save();
+    ctx.strokeStyle = 'rgba(104,224,228,.08)';
+    ctx.lineWidth = 1;
+    for (var rad = 95; rad <= 380; rad += 95) {
+      ctx.beginPath(); ctx.arc(390, 275, rad, 0, TAU); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(104,210,224,.06)';
     ctx.beginPath();
-    for (var x = 16; x < MAP_W; x += 24) { ctx.moveTo(x, 0); ctx.lineTo(x, MAP_H); }
-    for (var y = 16; y < MAP_H; y += 24) { ctx.moveTo(0, y); ctx.lineTo(MAP_W, y); }
+    for (var gx = 30; gx < MAP_W; gx += 40) { ctx.moveTo(gx, 0); ctx.lineTo(gx, MAP_H); }
+    for (var gy = 20; gy < MAP_H; gy += 40) { ctx.moveTo(0, gy); ctx.lineTo(MAP_W, gy); }
     ctx.stroke();
+    // Drifting ambient bioluminescent motes
+    for (var m = 0; m < 26; m++) {
+      var mx = ((m * 137 + time * (7 + (m % 4) * 3)) % MAP_W);
+      var my = ((m * 89 + Math.sin(time * 0.7 + m) * 24 + MAP_H) % MAP_H);
+      circle(ctx, mx, my, 1.2 + (m % 3) * 0.7, m % 3 ? 'rgba(110, 245, 224, 0.22)' : 'rgba(255, 198, 134, 0.2)');
+    }
+    // Live ECG pulse strip along upper-right / bottom-left telemetry edge
+    ctx.beginPath();
+    var ecgY = 474;
+    for (var ex = 26; ex <= 198; ex += 3) {
+      var ph = ((ex - time * 64) % 54 + 54) % 54;
+      var spike = ph > 22 && ph < 26 ? -11 : ph >= 26 && ph < 29 ? 8 : ph >= 29 && ph < 33 ? -4 : 0;
+      if (ex === 26) ctx.moveTo(ex, ecgY + spike);
+      else ctx.lineTo(ex, ecgY + spike);
+    }
+    ctx.strokeStyle = 'rgba(94, 242, 214, 0.34)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
     var mission = state.mode === 'story' && state.storyProgress[state.storyTrack] < data.storyTracks[state.storyTrack].length ? nextMission() : null;
     var region = data.regions[state.zoomRegion];
     if (region) {
@@ -1045,11 +1448,11 @@
       region.organs.forEach(function (id) { drawNode(ctx, data.organs[id], time, id === hoverId, mission); });
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.font = '700 20px "PingFang SC", system-ui, sans-serif';
-      ctx.fillStyle = '#e1f3f7';
-      ctx.fillText(region.name, 26, 27);
+      ctx.font = '800 19px "PingFang SC", system-ui, sans-serif';
+      ctx.fillStyle = '#e8fbff';
+      ctx.fillText(region.name, 26, 48);
     } else {
-      bodySilhouette(ctx);
+      bodySilhouette(ctx, time);
       drawCirculation(ctx, time);
       regionIds.forEach(function (id) {
         drawRegion(ctx, data.regions[id], time, id === hoverId || (data.organs[hoverId] && data.organs[hoverId].region === id));
@@ -1058,8 +1461,10 @@
         var organ = data.organs[id];
         var selected = id === state.selectedOrgan || id === hoverId || (mission && id === mission.organ);
         var event = state.mode === 'free' ? eventAt(id) : null;
-        circle(ctx, organ.x, organ.y, selected ? 6 : 4, event ? '#ff7793' : organ.color, '#142630', 1.5);
-        if (event || selected) circle(ctx, organ.x, organ.y, 9, null, event ? '#ff77938f' : '#cffffc8f');
+        var st = state.mode === 'free' ? (state.organStatus[id] || 'normal') : 'normal';
+        var dotColor = st === 'severe' ? '#ff2a78' : st === 'infected' ? '#ffae42' : event ? '#ff7793' : organ.color;
+        circle(ctx, organ.x, organ.y, selected ? 6.5 : 4.5, dotColor, '#0d1e2a', 1.6);
+        if (event || selected || st !== 'normal') circle(ctx, organ.x, organ.y, 10, null, dotColor + '99', 1.4);
       });
     }
     if (state.mode === 'free') drawTroopSummary(ctx);
@@ -1117,6 +1522,10 @@
     getLaunchConfig: getLaunchConfig, getGarrisonPower: getGarrisonPower,
     tickLivingBody: tickLivingBody, recordPartialDamage: recordPartialDamage,
     getActiveAlerts: getActiveAlerts, onBattleComplete: onBattleComplete,
+    onPathogenTransfer: onPathogenTransfer,
+    healthDrainRate: healthDrainRate, getOrganStatus: getOrganStatus, getOrganDisplayName: getOrganDisplayName,
+    getNeighborThreatBonus: getNeighborThreatBonus, getSevereBlockers: getSevereBlockers,
+    getBCellLimit: getBCellLimit, upgradeBCellCap: upgradeBCellCap,
     resetSave: resetSave, renderBodyMap: renderBodyMap, hitTestOrgan: hitTestOrgan, hitTestBody: hitTestBody,
     setZoomRegion: setZoomRegion, getOrganCap: getOrganCap, upgradeOrganCap: upgradeOrganCap,
     setBodyState: setBodyState, applyBodyIntervention: applyBodyIntervention, getAllTroops: getAllTroops,
