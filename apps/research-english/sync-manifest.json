@@ -1,11 +1,11 @@
 {
-  "version": "1.9.2",
-  "sourceHash": "4151591056a48adcf6aa902db7821b0e7aebfbd8e27ff208cb1cdfa9a382572f",
-  "buildHash": "e79eb215fa3819831f7a069f2d74f1cb841e6b68562c1dcdf7ffdd084d00e154",
+  "version": "1.9.3",
+  "sourceHash": "2dfabf720ce84dfe527aedae12e9f7db810b1e0002b32ed6750c52fb7a5f5e5a",
+  "buildHash": "ecf367f6c4593bd638748ac210b731cea137dc3a0133c6ae4ebb3bf054c24517",
   "speechRelayEndpoint": "",
   "translationRelayEndpoint": "https://asa-voice-lab-beta.vercel.app/api/public/translate",
-  "sourceCommit": "0411c6c7c7801b91c24a85682c03bfd465cd5acc",
-  "builtAt": "2026-12-15T21:29:52+08:00",
+  "sourceCommit": "13ae91526a3930b0d98ecb231550c8ed6e4639c8",
+  "builtAt": "2026-12-15T21:32:56+08:00",
   "files": {
     "assets/data/english-catalog-default.json": "0b5325efe13f49fd558c564dc55cde96fff5c57d7e8fe6ec589366db6f4ba9eb",
     "assets/data/english-catalog-samples/bioinformatics.json": "71767ca629579e651fc873d54324ec7c0435304ad18c267cca0c09441733bd6c",
@@ -35,7 +35,7 @@
     "features/english/english-service.js": "37d87a59f10a37344f906656002b1fb3bca6b3dc72c57509824d246689ac9a37",
     "features/english/english-sounds.js": "95dc001497d6fd0e21b62f46864ad99b202d8d8e893407a7ede4e31cf018cdfb",
     "features/english/english-translation.js": "a1aea82990daef8b49bd96f22cf642002f65e08c6a27bd96af21ef8f5f37ade2",
-    "features/english/english-ui.js": "141d20b89124eab979a294993f12d7afe1dfebeed7c60805fd639c4c37b13e48",
+    "features/english/english-ui.js": "121096b8cf6204f7e2738ac41dfbaabd6d2a9089d84e12f996c569ce491e6415",
     "features/english/english-wordbook-ui.js": "45fea75096897e376e92a660f75ea615f44d832fb066c247a174bce798fdbb54",
     "features/english/english-wordbooks.js": "10b463e3504c85ec2edccdb1a552819ad75137c03f01225aaf71ebe4e67bc226",
     "features/english/english.css": "0b7d79f06609fe860c4320c697553db1e246914a29b6b98287dfcab63418b932",
@@ -82,16 +82,16 @@
     "features/english/english-domains.js": "CommunityDomains"
   },
   "scripts": [
-    "features/research/research-core.js?v=e79eb215fa381983",
-    "shared/ai-connection.js?v=e79eb215fa381983",
-    "features/english/english-audio-loader.js?v=e79eb215fa381983",
-    "features/english/english-recorder.js?v=e79eb215fa381983",
-    "features/english/english-generation.js?v=e79eb215fa381983",
-    "features/english/english-agent.js?v=e79eb215fa381983",
-    "features/english/english-wordbook-ui.js?v=e79eb215fa381983",
-    "features/english/english-extras.js?v=e79eb215fa381983",
-    "features/english/english-sounds.js?v=e79eb215fa381983",
-    "features/english/english-community.js?v=e79eb215fa381983",
-    "features/english/english-ui.js?v=e79eb215fa381983"
+    "features/research/research-core.js?v=ecf367f6c4593bd6",
+    "shared/ai-connection.js?v=ecf367f6c4593bd6",
+    "features/english/english-audio-loader.js?v=ecf367f6c4593bd6",
+    "features/english/english-recorder.js?v=ecf367f6c4593bd6",
+    "features/english/english-generation.js?v=ecf367f6c4593bd6",
+    "features/english/english-agent.js?v=ecf367f6c4593bd6",
+    "features/english/english-wordbook-ui.js?v=ecf367f6c4593bd6",
+    "features/english/english-extras.js?v=ecf367f6c4593bd6",
+    "features/english/english-sounds.js?v=ecf367f6c4593bd6",
+    "features/english/english-community.js?v=ecf367f6c4593bd6",
+    "features/english/english-ui.js?v=ecf367f6c4593bd6"
   ]
 }
