@@ -1085,13 +1085,40 @@ module.exports=function createEnglishService(storage,options={}){
  const wordbooks=require('./english-wordbooks')(storage,vocabulary,catalog);
  const communityURL='https://asa-english-community.netlify.app/';
  const communityCatalog=createCatalog({storage:{getItem:k=>storage.getItem('community:'+k),setItem:(k,v)=>storage.setItem('community:'+k,v)},request:options.catalogRequest});
- communityCatalog.settings({url:communityURL+'catalog.json'});
+ if(communityCatalog.settings().url!==communityURL+'catalog.json')communityCatalog.settings({url:communityURL+'catalog.json'});
  const community=require('./english-community-service')({storage,request:options.communityRequest||options.catalogRequest});
- const activity=require('./english-activity')({directory:options.activityDirectory,storage:options.activityStorage,baseline:()=>[...seeds,...readOnly()].reduce((n,c)=>n+(Number(storage.getItem('english-progress:'+c.id)?.seconds)||0),0),learned:()=>{
-  const sentences=[];for(const c of [...seeds,...readOnly()])for(const [index,result]of Object.entries(storage.getItem('english-progress:'+c.id)?.results||{}))if(Object.values(result.modes||{}).some(m=>m.complete))sentences.push(c.id+':'+index);
-  return {sentences,words:wordbooks('learned')};
+ // Only the desktop statistics worker keeps a projection for the open practice session.
+ // Full summaries outside practice read current storage, including restored and synced data.
+ let studySession;
+ function setStudySession(active){studySession=active?{progress:new Map()}:null}
+ function studyCourses(){
+  if(studySession?.courses)return studySession.courses;
+  const part=c=>({id:c.id,title:c.title,domain:c.domain,library:c.library,count:c.sentences.length});
+  const courses=[{id:'english-collection-builtin',title:'科研英语 · 基础表达',builtin:true,parts:seeds.map(part)},...readOnly().map(c=>part(view(c)))];
+  if(studySession)studySession.courses=courses;
+  return courses;
+ }
+ function studyProgress(id){
+  if(studySession?.progress.has(id))return studySession.progress.get(id);
+  const value=C.progress(storage.getItem('english-progress:'+id)||{});
+  if(studySession){
+   for(const row of Object.values(value.results)){
+    row.notes=row.notes.trim()?'1':'';
+    for(const mode of Object.values(row.modes))delete mode.draft;
+   }
+   studySession.progress.set(id,value);
+  }
+  return value;
+ }
+ const studyParts=()=>studyCourses().flatMap(c=>c.parts||[c]);
+ const activityProgress=id=>studySession?studyProgress(id):(storage.getItem('english-progress:'+id)||{});
+ const activity=require('./english-activity')({directory:options.activityDirectory,storage:options.activityStorage,baseline:()=>studyParts().reduce((n,c)=>n+(Number(activityProgress(c.id).seconds)||0),0),learned:()=>{
+  const sentences=[];
+  for(const c of studyParts())for(const [index,result]of Object.entries(activityProgress(c.id).results||{}))if(Object.values(result.modes||{}).some(m=>m.complete))sentences.push(c.id+':'+index);
+  const words=studySession?(studySession.words??=wordbooks('learned')):wordbooks('learned');
+  return {sentences,words};
  }});
- const achievements=require('./english-badges')({storage,courses:()=>[{id:'english-collection-builtin',title:'科研英语 · 基础表达',builtin:true,parts:seeds},...readOnly().map(view)],progress:id=>C.progress(storage.getItem('english-progress:'+id)||{}),activity,now:options.now});
+ const achievements=require('./english-badges')({storage,courses:studyCourses,progress:studyProgress,activity,now:options.now});
  const courseBadges=()=>achievements().earned;
  const prepared=options.audio||require('./english-prepared-audio')();
  const hidden=()=>storage.getItem('english-trash-v1')||{};
@@ -1114,6 +1141,11 @@ module.exports=function createEnglishService(storage,options={}){
  }
  function list(){const trash=hidden();return clone([...seeds,...readOnly().filter(x=>!trash[x.id])].map(view).map(x=>({id:x.id,title:x.title,domain:x.domain,description:x.description,level:x.level,...(x.tags?.length?{tags:x.tags}:{}),count:x.sentences.length,builtin:x.builtin===true,library:x.library,downloaded:x.downloaded,catalog:x.catalog||null,createdAt:x.createdAt,updatedAt:x.updatedAt,revision:x.revision||null,source:x.source})))}
  function get(id){const item=seeds.find(x=>x.id===id)||readOnly().find(x=>x.id===id);if(!item)throw Error('找不到课程，请刷新题库');return clone(view(item))}
+ function getMany(ids){
+  if(!ids.length)return [];
+  const records=new Map([...seeds,...readOnly()].map(c=>[c.id,c]));
+  return ids.map(id=>{const c=records.get(id);if(!c)throw Error('找不到课程，请刷新题库');return clone(view(c))});
+ }
  function save(raw,forceCustom=false){
   const lesson=C.clean(raw),builtin=seeds.find(s=>JSON.stringify(C.exportCourse(s))===JSON.stringify(C.exportCourse(lesson))||starterRevisions[lessonId(lesson)]===s.id);
   if(builtin&&!forceCustom)return {id:builtin.id,existing:true,lesson:clone(view(builtin))};
@@ -1195,7 +1227,7 @@ module.exports=function createEnglishService(storage,options={}){
  async function communityList(input){const result=await community.list(input),installed=storage.getItem('english-community-installed-v1')||{},courses=list(),books=wordbooks();return {...result,packs:result.packs.map(p=>{const saved=installed[p.id+':'+p.sha256],valid=saved&&(saved.type==='wordbook'?books:courses).some(x=>x.id===saved.id);return {...p,installed:!!valid,installedId:valid?saved.id:null}})}}
  async function communityDownload(input){const data=await community.get(input),result=communityImport(data),installed=storage.getItem('english-community-installed-v1')||{};installed[data.manifest.id+':'+data.manifest.sha256]={type:result.type,id:result.id};storage.setItem('english-community-installed-v1',installed);let stats=null;try{stats=await community.recordDownload(data.manifest.id)}catch{}return {...result,stats}}
  const fullBackup=require('./english-backup')(storage,{activity,lessonIds:()=>[...seeds,...readOnly()].map(c=>c.id),wordbookIds:()=>wordbooks('list',{includeTrashed:true}).map(b=>b.id)});
- return {materialAppearance,achievements,courseBadges,exportFullBackup:fullBackup.export,restoreFullBackup:fullBackup.restore,wordbooks,communityImport,communityList,communityGet:community.get,communityDownload,communityCatalog:()=>communityCatalog.list({refresh:true}),communityCatalogDownload:async input=>{const data=await communityCatalog.download(input);return save({...data.lesson,catalog:data.catalog})},activity,dictionary,list,get,save,edit,trash,purge,trashList:()=>read().filter(x=>hidden()[x.id]).map(x=>({id:x.id,title:x.title,revision:x.revision||null,supersededBy:x.supersededBy||null})),vocabulary,prepare,validateSession,tools,
+ return {...(options.desktopStudy?{setStudySession}:{}),materialAppearance,achievements,courseBadges,exportFullBackup:fullBackup.export,restoreFullBackup:fullBackup.restore,wordbooks,communityImport,communityList,communityGet:community.get,communityDownload,communityCatalog:()=>communityCatalog.list({refresh:true}),communityCatalogDownload:async input=>{const data=await communityCatalog.download(input);return save({...data.lesson,catalog:data.catalog})},activity,dictionary,list,get,getMany,save,edit,trash,purge,trashList:()=>read().filter(x=>hidden()[x.id]).map(x=>({id:x.id,title:x.title,revision:x.revision||null,supersededBy:x.supersededBy||null})),vocabulary,prepare,validateSession,tools,
  preparedAudio:prepared.get,preparedAudioAvailable:prepared.available,importURL:catalog.importURL,
  readLessonFile(value){
   if(typeof value!=='string'||value.length>4096)throw Error('请输入本机 JSON 文件地址');
@@ -1207,7 +1239,15 @@ module.exports=function createEnglishService(storage,options={}){
  translationProviders:()=>clone(translation.providers),translationConfig:translation.config,translate:translation.translate,pronounce:translation.pronounce,
  catalogSettings:catalog.settings,catalogList,catalogDownload:async input=>{const downloaded=await catalog.download(input);if(downloaded.audio)await prepared.install(downloaded.audio,downloaded.lesson.sentences);const result=save({...downloaded.lesson,catalog:downloaded.catalog});if(hidden()[result.id])trash(result.id,true);return result},
   progress(id){return C.progress(storage.getItem('english-progress:'+id)||{})},
-  saveProgress(id,value){if(typeof id!=='string'||!/^english-[a-z0-9-]+$/.test(id)||!value||typeof value!=='object'||JSON.stringify(value).length>1000000)throw Error('学习记录格式无效');storage.setItem('english-progress:'+id,C.progress(value))},
+  saveProgress(id,value,patch=false){
+   if(typeof id!=='string'||!/^english-[a-z0-9-]+$/.test(id))throw Error('学习记录格式无效');
+   const key='english-progress:'+id;
+   const update=C.progress(value),previous=patch&&storage.getItem(key);
+   // Keep unrelated rows, including edits committed since the course opened.
+   const next=previous?C.progress({...update,seconds:Math.max(Number(previous.seconds)||0,update.seconds),results:{...previous.results,...update.results}}):update;
+   storage.setItem(key,next);
+   studySession?.progress.delete(id);
+  },
   settings(value){const key='english-settings-v1';if(value!==undefined)storage.setItem(key,clone(value));return clone({voice:'andrew',preload:true,rate:1,autoPlay:true,autoAnalysis:true,allowOnline:true,revealAfter:3,showPhonetics:true,showChinese:true,showImages:false,nextPreview:true,celebrate:true,showWave:true,toolbarStyle:'normal',shortcutHints:true,...storage.getItem(key)})}
  };
 };
@@ -1407,20 +1447,20 @@ function merge(a,b){
 module.exports=function createBadges({storage,courses,progress,activity,now=()=>new Date()}){
  function read(){const raw=storage.getItem(KEY);return raw==null?empty():clone(validate(raw))}
  function put(x){validate(x);const result=storage.setItem(KEY,x);if(result===false||result?.error)throw Error('成就徽章保存失败')}
- function entries(){return courses().map(c=>({...c,parts:(c.parts||[c]).map(p=>({...p,progress:progress(p.id)}))}))}
+ function entries(){return courses().map(c=>({...c,parts:(c.parts||[c]).map(p=>({id:p.id,title:p.title,domain:p.domain,count:p.count??p.sentences.length,progress:progress(p.id)}))}))}
  function observe(x,all,today,at){
   for(const c of all)for(const part of c.parts)for(const [i,r]of Object.entries(part.progress.results||{})){
-   if(Number(i)>=part.sentences.length)continue;const k=part.id+':'+i;
+   if(Number(i)>=part.count)continue;const k=part.id+':'+i;
    if(!x.rows[k]){const ms=Object.values(r.modes||{}),graded=GRADED.map(m=>r.modes?.[m]).filter(Boolean);x.rows[k]={errors:ms.reduce((n,m)=>n+(m.errors||0),0),modes:{},completed:ms.some(m=>m.complete),unknownFirst:graded.some(m=>m.attempts||m.complete),corrected:graded.some(m=>m.complete&&m.errors>0),rhino:graded.some(m=>m.complete&&m.errors>=3&&!m.helped),favorite:!!r.favorite};if(graded.reduce((n,m)=>n+(m.attempts||0),0)===1&&graded.every(m=>!m.errors&&!m.helped)&&graded.some(m=>m.complete))x.rows[k].first={correct:true,helped:false};if(r.favorite)x.rows[k].favoriteDay=today;if(x.rows[k].errors)x.rows[k].errorDay=today;
     for(const [m,v]of Object.entries(r.modes||{}))if(MODES.includes(m)&&v.complete&&validTime(v.completedAt))x.rows[k].modes[m]=v.completedAt;
    }
   }
-  for(const c of all){if(x.courses[c.id])continue;let total=0,complete=true,validTimes=true,last='';for(const p of c.parts)for(let i=0;i<p.sentences.length;i++){total++;const k=p.id+':'+i,r=p.progress.results?.[i],time=x.rows[k]?.modes.dictation||r?.modes?.dictation?.completedAt;if(!x.rows[k]?.modes.dictation&&!r?.modes?.dictation?.complete){complete=false;break}if(!validTime(time))validTimes=false;else if(time>last)last=time}if(total&&complete)x.courses[c.id]={dictatedAt:validTimes?last:at}}
+  for(const c of all){if(x.courses[c.id])continue;let total=0,complete=true,validTimes=true,last='';for(const p of c.parts)for(let i=0;i<p.count;i++){total++;const k=p.id+':'+i,r=p.progress.results?.[i],time=x.rows[k]?.modes.dictation||r?.modes?.dictation?.completedAt;if(!x.rows[k]?.modes.dictation&&!r?.modes?.dictation?.complete){complete=false;break}if(!validTime(time))validTimes=false;else if(time>last)last=time}if(total&&complete)x.courses[c.id]={dictatedAt:validTimes?last:at}}
  }
  function metrics(x,all,act,today){
   const completed=new Set(),notes=new Set(),domains=new Map();let finished=0,custom=0,crab=0;const contexts={};
   for(const c of all){let count=0,total=0,after=0;const gate=x.courses[c.id]?.dictatedAt;
-   for(const part of c.parts){const saved=part.progress;for(let i=0;i<part.sentences.length;i++){
+   for(const part of c.parts){const saved=part.progress;for(let i=0;i<part.count;i++){
     total++;const k=part.id+':'+i,r=saved.results?.[i],row=x.rows[k],done=Object.values(r?.modes||{}).some(m=>m.complete)||Object.keys(row?.modes||{}).length>0||row?.completed;
     if(done){completed.add(k);count++;const domain=part.domain||c.domain||'other';if(domain!=='other'){const set=domains.get(domain)||new Set();set.add(k);domains.set(domain,set)}}
     if(r?.notes?.trim())notes.add(k);if(gate&&row?.modes.typing&&Date.parse(row.modes.typing)>Date.parse(gate))after++;
@@ -1446,7 +1486,7 @@ module.exports=function createBadges({storage,courses,progress,activity,now=()=>
   observe(x,all,today,at);
   if(action==='event'){
    const e=input,part=all.flatMap(c=>c.parts).find(p=>p.id===e.courseId);
-   if(!part||!Number.isInteger(e.index)||e.index<0||e.index>=part.sentences.length||!['attempt','complete','favorite','recording','playback'].includes(e.type)||typeof e.id!=='string'||!/^[\w-]{1,100}$/.test(e.id))throw Error('成就学习事件无效');
+   if(!part||!Number.isInteger(e.index)||e.index<0||e.index>=part.count||!['attempt','complete','favorite','recording','playback'].includes(e.type)||typeof e.id!=='string'||!/^[\w-]{1,100}$/.test(e.id))throw Error('成就学习事件无效');
    if(['attempt','complete'].includes(e.type)&&(!MODES.includes(e.mode)||typeof e.practiceId!=='string'||!/^[\w-]{1,100}$/.test(e.practiceId)||typeof e.helped!=='boolean'))throw Error('成就练习事件无效');
    if(e.type==='attempt'&&(!GRADED.includes(e.mode)||typeof e.correct!=='boolean')||e.type==='favorite'&&typeof e.value!=='boolean'||['recording','playback'].includes(e.type)&&(typeof e.recordingId!=='string'||!/^[\w-]{1,100}$/.test(e.recordingId)))throw Error('成就学习事件无效');
    if(!x.recent.includes(e.id)){
@@ -1456,7 +1496,8 @@ module.exports=function createBadges({storage,courses,progress,activity,now=()=>
      r.practice.attempts++;r.practice.helped||=e.helped;r.practice.correct=e.correct;if(e.correct)x.failureRun=[];
      if(!r.first&&!r.unknownFirst){r.first={correct:e.correct,helped:e.helped};if(e.correct)x.failureRun=[];else{x.failureRun.push(k);if(x.failureRun.length===5){x.pigGroups.push([...x.failureRun]);x.failureRun=[]}}}
      if(!e.correct){r.errors++;r.errorDay||=today}
-    }else if(e.type==='complete'){
+    }
+    if(e.type==='complete'||(e.type==='attempt'&&e.correct&&e.complete===true)){
      // Graded completions require an actual correct submission in the same practice.
      const graded=GRADED.includes(e.mode),valid=!graded||r.practice?.id===e.practiceId&&r.practice.correct;
      if(valid){
